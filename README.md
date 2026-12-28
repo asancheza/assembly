@@ -1,7 +1,7 @@
 # assembly
 
 **From command to kernel.** A web workspace and Rust TUI for learning Linux
-x86-64 assembly by implementing 40 familiar commands. All lesson content,
+x86-64 assembly by implementing 50 familiar commands. All lesson content,
 walkthroughs, limitations and exercises are in English.
 
 Real NASM source. Direct Linux syscalls. No libc. These are deliberately small
@@ -101,7 +101,7 @@ make test
 exit
 ```
 
-The image builds and tests all 40 examples as a non-root learner. No host
+The image builds and tests all 50 examples as a non-root learner. No host
 directory, credentials or Docker socket is mounted. Each run has a disposable
 writable filesystem. Building requires network access to Debian package mirrors;
 running the lab does not. This is a learning environment, not a guarantee of
@@ -208,15 +208,48 @@ an extension exercise.
 | `fold` | Boundary checks | Fixed 40-byte width, no word wrapping |
 | `basename`, `dirname` | Lexical path slices | One literal path, no filesystem resolution |
 | `seq` | Parsing and iteration | Integers from 1 through one bound in 0..1000 |
+| `sort` | Pointer tables, unsigned comparison, stable sorting | stdin at most 64 KiB and 256 lines; byte order, quadratic bubble sort |
+| `uniq` | Adjacent-record equality, rep movsb | 8192 payload bytes per line; normalizes output LF |
+| `hexdump` | Nibbles, lookup tables, buffered formatting | stdin as sixteen-byte hex rows; no offsets/ASCII gutter |
+| `strings` | Cross-chunk state, saturating counters | Printable ASCII runs of at least four bytes, stdin only |
+| `readelf` | ELF64 layout, validation, field widths | Little-endian x86-64 header only; decimal type, entry and raw program-header count |
+| `cmp` | fstat, six-argument mmap, munmap | Quiet comparison of two stable regular files, at most 64 MiB each; statuses 0/1/2 |
+| `xargs` | fork, dup2, execve, wait4 | One absolute executable per literal line; 4096 payload bytes; sequential, no shell/PATH search |
+| `dd` | Short-read accumulation and block budgets | `dd BLOCKS`, stdin to stdout, 0..1024 blocks of 4096 bytes |
+| `truncate` | Descriptor-based resizing, logical vs allocated size | `truncate BYTES PATH`, 0..1 GiB; creates files, **shrinking destroys data** |
+| `mkfifo` | File-type bits, named pipes, IPC | One new FIFO, mode 0600 subject to umask; opening it later may block |
 
 No option parser: paths beginning with `-` are literal paths, not flags.
 Ordinary operational failures emit a diagnostic on stderr and exit 1; invalid
 arity/unsupported bounds exit 2. `false` returns 1 intentionally; `printenv`
 returns 1 without a diagnostic for a missing name. `grep` returns
 0 for a match, 1 for no match **or an I/O failure**, and 2 for invalid input.
+`cmp` is quiet: 0 means equal, 1 means different, and 2 diagnoses input,
+mapping or cleanup errors. `readelf` uses 2 for unsupported/truncated headers.
+`xargs` stops with 1 after any failed child; it reaps that child first.
 Diagnostics are generic, not errno-to-string decoding. `cp`/`tee` can leave a
 partial newly created file after an I/O error. Writes are not durable-storage
 guarantees; there is no fsync. Filesystem lessons really modify files.
+
+### A more advanced learning path
+
+After `grep`, `tail` and `ls`, try `sort` for bounded arenas and pointer-table
+algorithms; `strings` and `hexdump` for binary stream state; `readelf` for validated
+structure decoding; `cmp` for file-backed virtual memory; and `xargs` for the
+fork/exec/wait lifecycle. Each lesson still starts with small explained fragments,
+not the complete program.
+
+For `xargs`, each line is one literal argument, even if it contains spaces.
+There is no shell interpretation, but an argument beginning with `-` can still
+be an option to the child program. Child stdin is `/dev/null`; the environment,
+stdout, stderr and permissions are inherited. Empty input runs nothing;
+empty lines pass an empty argument. Children have no timeout or sandbox.
+
+`cmp` mappings are not snapshots: do not modify or truncate either input while
+comparing it. A concurrent truncation can cause SIGBUS. Use disposable regular
+files with `truncate`, which follows symlinks and can irreversibly discard data.
+`mkfifo` only creates the endpoint: reader/writer opens may block, so its recipe
+starts a reader before writing and removes the FIFO afterward.
 
 ## Study the machine
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="Learn Linux x86-64 assembly through forty small commands, explained one code fragment at a time.">
+  <meta name="description" content="Learn Linux x86-64 assembly through fifty commands, from first syscalls to processes, memory mappings and binary inspection, explained one fragment at a time.">
   <title>Assembly / From command to kernel</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="app.css">
@@ -19,14 +19,14 @@
     <input id="search" type="search" placeholder="Search commands, syscalls..." autocomplete="off">
     <label class="sr-only" for="category">Filter by category</label>
     <select id="category"><option value="">All categories</option></select>
-    <div class="list-caption"><span>THE COMMAND LINE, UNPACKED</span><span id="count">40</span></div>
+    <div class="list-caption"><span>THE COMMAND LINE, UNPACKED</span><span id="count">50</span></div>
     <nav id="commands" aria-label="Lessons"><p>Loading catalog...</p></nav>
-    <div class="sidebar-bottom"><span id="progress">0 / 40 explored</span><div class="progress-track"><div id="progress-bar"></div></div><p>Linux x86-64 / NASM<br>No libc. Just you and the kernel.</p></div>
+    <div class="sidebar-bottom"><span id="progress">0 / 50 explored</span><div class="progress-track"><div id="progress-bar"></div></div><p>Linux x86-64 / NASM<br>No libc. Just you and the kernel.</p></div>
   </aside>
   <main id="content" tabindex="-1">
     <header class="topbar"><div><span class="crumb">THE LOW-LEVEL FIELD GUIDE</span><span class="divider">/</span><span id="breadcrumb">echo</span></div><div class="topbar-actions"><button id="theme" class="theme-toggle" type="button" aria-label="Switch to light theme" hidden><svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg><svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10Z"/></svg></button><button id="open-terminal" class="quiet" type="button"><span class="terminal-icon">&gt;_</span> Local terminal</button></div></header>
     <div class="workspace">
-      <div class="intro-line"><span class="eyebrow">UNDERSTAND WHAT RUNS UNDERNEATH.</span><span class="pill" id="lesson-count">40 HANDS-ON LESSONS</span></div>
+      <div class="intro-line"><span class="eyebrow">UNDERSTAND WHAT RUNS UNDERNEATH.</span><span class="pill" id="lesson-count">50 HANDS-ON LESSONS</span></div>
       <section class="hero" aria-labelledby="lesson-title">
         <div><div class="lesson-meta"><span id="lesson-index">01</span><span id="level">Beginner</span><span id="lesson-category">Output</span></div><h1><span class="prompt">$</span> <span id="lesson-command">echo</span><span class="cursor">_</span></h1><h2 id="lesson-title">Your first syscall</h2><p id="summary">Turn argument pointers into bytes on stdout.</p></div>
         <div class="hero-note"><span class="tiny-label">THE IDEA</span><p>A familiar command.<br>A few instructions.<br>No hidden machinery.</p><span class="architecture">ELF64 &middot; INTEL SYNTAX</span></div>

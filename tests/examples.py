@@ -1,7 +1,10 @@
 """Functional checks of the real Linux ELF binaries, never mock outputs."""
 import os
 from pathlib import Path
+import re
 import signal
+import stat
+import struct
 import subprocess
 import tempfile
 import time
@@ -24,7 +27,7 @@ class Commands(unittest.TestCase):
         )
         self.assertEqual(result.returncode, status, (command, result.stderr))
         if status:
-            if command not in ("false", "grep", "printenv") or result.stderr:
+            if command not in ("false", "grep", "printenv", "cmp") or result.stderr:
                 self.assertIn(b"assembly:", result.stderr)
         else:
             self.assertEqual(result.stderr, b"")
@@ -236,6 +239,148 @@ class Commands(unittest.TestCase):
             self.run_command(command, status=2)
         for command in ["arch", "date", "uptime", "rev", "tr", "cut", "expand", "fold"]:
             self.run_command(command, "unexpected", status=2)
+
+    def test_sort_unsigned_lines_prefixes_and_bounds(self):
+        for data in [b"", b"\n", b"\n\n", b"pear\napple\npear\n", b"z\na\nlast",
+                     b"a\naa\nab\na\0b\n\xff\n\x80\nA\n", b"x" * 65536,
+                     b"".join(f"{i:03d}\n".encode() for i in range(255, -1, -1))]:
+            lines = data.split(b"\n") if data else []
+            if data.endswith(b"\n"):
+                lines.pop()
+            self.assertEqual(self.run_command("sort", data=data),
+                             b"".join(line + b"\n" for line in sorted(lines)))
+        self.run_command("sort", data=b"\n" * 257, status=2)
+        self.run_command("sort", data=b"x" * 65537, status=2)
+
+    def test_uniq_adjacent_records_binary_payloads_and_final_lf(self):
+        for data, expected in [
+                (b"", b""), (b"\n\n", b"\n"), (b"a\na\nb\na", b"a\nb\na\n"),
+                (b"x\nx", b"x\n"), (b"a\0b\na\0b\n", b"a\0b\n"),
+                (b"a\naa\naa\na", b"a\naa\na\n"),
+                (b"x" * 8192 + b"\n" + b"x" * 8192, b"x" * 8192 + b"\n")]:
+            self.assertEqual(self.run_command("uniq", data=data), expected)
+        self.run_command("uniq", data=b"x" * 8193, status=2)
+
+    def test_binary_inspection_handles_rows_runs_and_read_boundaries(self):
+        for length in [0, 1, 15, 16, 17, 4095, 4096, 4097, 8209]:
+            data = (bytes(range(256)) * 33)[:length]
+            expected = b"".join(b" ".join(f"{byte:02x}".encode() for byte in data[i:i+16]) + b"\n"
+                                for i in range(0, len(data), 16))
+            self.assertEqual(self.run_command("hexdump", data=data), expected)
+        for data in [b"", b"abc\0abcd\0", b"hello world", b"abcd\x7fefgh\xfflast",
+                     b"\0" * 4094 + b"cross-boundary\0", b"A" * 10000 + b"\nxyz"]:
+            self.assertEqual(self.run_command("strings", data=data),
+                             b"".join(run + b"\n" for run in re.findall(rb"[ -~]{4,}", data)))
+
+    def test_readelf_decodes_real_headers_and_rejects_other_formats(self):
+        for name in ["echo", "xargs", "sort"]:
+            data = (BUILD / name).read_bytes()
+            kind = struct.unpack_from("<H", data, 16)[0]
+            entry = struct.unpack_from("<Q", data, 24)[0]
+            headers = struct.unpack_from("<H", data, 56)[0]
+            self.assertEqual(self.run_command("readelf", BUILD / name),
+                             f"Type: {kind}\nEntry: {entry}\nProgram headers: {headers}\n".encode())
+        original = (BUILD / "echo").read_bytes()[:64]
+        for data in [b"", original[:63], b"not an executable\n"]:
+            (self.cwd / "invalid").write_bytes(data)
+            self.run_command("readelf", "invalid", status=2)
+        for offset in [0, 4, 5, 6, 18, 20, 52]:
+            damaged = bytearray(original)
+            damaged[offset] ^= 0xff
+            (self.cwd / "invalid").write_bytes(damaged)
+            self.run_command("readelf", "invalid", status=2)
+        self.run_command("readelf", "missing", status=1)
+
+    def test_cmp_maps_regular_files_and_cleans_up_zero_length_cases(self):
+        for left, right in [(b"", b""), (b"", b"a"), (b"a", b""), (b"a", b"a"),
+                            (b"abc", b"abd"), (b"abc", b"abcd"),
+                            (bytes(range(256)) * 513, bytes(range(256)) * 513),
+                            (b"x" * 8192 + b"a", b"x" * 8192 + b"b")]:
+            (self.cwd / "left").write_bytes(left)
+            (self.cwd / "right").write_bytes(right)
+            self.assertEqual(self.run_command("cmp", "left", "right", status=int(left != right)), b"")
+        self.run_command("cmp", "left", "missing", status=2)
+        self.run_command("cmp", "left", self.cwd, status=2)
+        self.run_command("cmp", "left", "/dev/null", status=2)
+        with (self.cwd / "large").open("wb") as file:
+            file.truncate(67108865)
+        self.run_command("cmp", "large", "left", status=2)
+
+    def test_xargs_executes_literal_arguments_inherits_env_and_isolates_stdin(self):
+        child = self.cwd / "child"
+        child.write_text("#!/bin/sh\nIFS= read -r stolen && exit 99\n"
+                         "printf '<%s>:%s\\n' \"$1\" \"$LESSON\"\n")
+        child.chmod(0o700)
+        data = b"one two\nsemi;colon\n\ntail"
+        self.assertEqual(self.run_command("xargs", child, data=data, env={"LESSON": "kept"}),
+                         b"<one two>:kept\n<semi;colon>:kept\n<>:kept\n<tail>:kept\n")
+        self.assertEqual(self.run_command("xargs", "/bin/echo", data=b""), b"")
+        self.assertEqual(self.run_command("xargs", "/bin/echo", data=b"x" * 4096), b"x" * 4096 + b"\n")
+        self.run_command("xargs", "/bin/echo", data=b"x" * 4097, status=2)
+        self.run_command("xargs", "/bin/echo", data=b"a\0b\n", status=2)
+        self.run_command("xargs", "echo", data=b"a\n", status=2)
+        self.run_command("xargs", "/missing/program", data=b"a\n", status=1)
+        child.write_text("#!/bin/sh\nprintf '%s\\n' \"$1\" >> calls\nexit 1\n")
+        self.run_command("xargs", child, data=b"first\nsecond\n", status=1)
+        self.assertEqual((self.cwd / "calls").read_bytes(), b"first\n")
+
+    def test_dd_fills_blocks_and_stops_without_reading_extra_input(self):
+        for data in [b"", b"a", bytes(range(256)) * 80]:
+            for count in [0, 1, 2, 5]:
+                self.assertEqual(self.run_command("dd", count, data=data), data[:count * 4096])
+        for value in ["", "-1", "1.5", "1025", "9" * 40]:
+            self.run_command("dd", value, status=2)
+        process = subprocess.Popen([str(BUILD / "dd"), "1"], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            for _ in range(9):
+                process.stdin.write(b"x" * 211)
+                process.stdin.flush()
+                time.sleep(0.002)
+            process.stdin.close()
+            process.stdin = None
+            output, errors = process.communicate(timeout=5)
+            self.assertEqual((process.returncode, output, errors), (0, b"x" * 1899, b""))
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+
+    def test_truncate_and_fifo_use_real_disposable_filesystem_objects(self):
+        self.run_command("truncate", "8", "resized")
+        self.assertEqual((self.cwd / "resized").read_bytes(), b"\0" * 8)
+        (self.cwd / "resized").write_bytes(b"abcdef")
+        self.run_command("truncate", "3", "resized")
+        self.assertEqual((self.cwd / "resized").read_bytes(), b"abc")
+        self.run_command("truncate", "5", "resized")
+        self.assertEqual((self.cwd / "resized").read_bytes(), b"abc\0\0")
+        self.run_command("truncate", "0", "resized")
+        self.assertEqual((self.cwd / "resized").read_bytes(), b"")
+        self.run_command("truncate", "1073741824", "logical")
+        self.assertEqual((self.cwd / "logical").stat().st_size, 1073741824)
+        for value in ["", "-1", "1073741825", "1G", "9" * 40]:
+            self.run_command("truncate", value, "untouched", status=2)
+            self.assertFalse((self.cwd / "untouched").exists())
+        self.run_command("mkfifo", "channel")
+        self.assertTrue(stat.S_ISFIFO((self.cwd / "channel").stat().st_mode))
+        self.assertEqual((self.cwd / "channel").stat().st_mode & 0o777, 0o600)
+        self.run_command("mkfifo", "channel", status=1)
+        self.run_command("cmp", "channel", "resized", status=2)
+        self.run_command("truncate", "1", "channel", status=1)
+        reader = os.open(self.cwd / "channel", os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            writer = os.open(self.cwd / "channel", os.O_WRONLY | os.O_NONBLOCK)
+            try:
+                os.write(writer, b"fifo bytes")
+                self.assertEqual(os.read(reader, 100), b"fifo bytes")
+            finally:
+                os.close(writer)
+        finally:
+            os.close(reader)
+        for command in ["sort", "uniq", "hexdump", "strings"]:
+            self.run_command(command, "unexpected", status=2)
+        for command in ["readelf", "cmp", "xargs", "dd", "truncate", "mkfifo"]:
+            self.run_command(command, status=2)
 
 
 if __name__ == "__main__":

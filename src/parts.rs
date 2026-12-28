@@ -846,6 +846,388 @@ pub fn for_lesson(lesson: &Lesson) -> Vec<Part> {
                 "Start r14 at one, compare it with r15 before each write, and call print_uint. A zero upper bound produces no output; each generated number gets its own LF."
             ),
         ],
+        "sort" => &[
+            block!(
+                "Fill one bounded arena",
+                "main:",
+                Some(".split:"),
+                "Read into the unused end of a 65537-byte arena. The extra byte detects input over the 65536-byte contract, even when the previous read filled the allowed space exactly. Short reads do not mean EOF."
+            ),
+            block!(
+                "Scan without changing the payload",
+                ".split:",
+                Some(".record:"),
+                "rbx and r12 point to parallel address and length tables. rbp counts records, r15 scans the arena, and r8 marks the current line start. Look for LF, not NUL, so binary payload bytes remain meaningful."
+            ),
+            block!(
+                "Record terminated and final lines",
+                ".record:",
+                Some(".sort:"),
+                "Each LF saves the preceding slice, including empty lines. Move the start past that LF. At EOF save a remaining unterminated payload, but do not invent an empty record after a final LF."
+            ),
+            block!(
+                "Compare adjacent table entries",
+                ".sort:",
+                Some(".swap:"),
+                "Bubble sort shrinks the unsorted suffix after each pass. Load two addresses and two lengths into the comparator. A nonpositive result keeps their order, including equal payloads."
+            ),
+            block!(
+                "Swap metadata, not whole lines",
+                ".swap:",
+                Some(".output:"),
+                "Swap both addresses and both lengths together; otherwise a pointer could acquire another line's size. Increment the pair index and reduce the pass boundary until all records are ordered."
+            ),
+            block!(
+                "Emit normalized records",
+                ".output:",
+                Some("save_line:"),
+                "Walk the reordered tables, writing each exact payload and one LF. An empty input table exits without output. The original arena was never rearranged."
+            ),
+            block!(
+                "Bound the pointer table",
+                "save_line:",
+                Some("compare_lines:"),
+                "Reject record 257 before storing anything past the tables. Save an address computed from arena base plus start offset and a length computed as end minus start. Increment only the record count."
+            ),
+            block!(
+                "Compare bytes as unsigned values",
+                "compare_lines:",
+                Some(".length:"),
+                "Check both lengths before either memory access. jb and ja compare bytes without treating values above 127 as negative. Continue only while bytes are equal."
+            ),
+            block!(
+                "Break prefix ties by length",
+                ".length:",
+                None,
+                "If the common prefix matched, the shorter record sorts first. Return -1, zero or one in eax; the caller interprets that signed result rather than relying on flags surviving the call."
+            ),
+        ],
+        "uniq" => &[
+            block!(
+                "Distinguish empty history from an empty line",
+                "main:",
+                Some(".read:"),
+                "r14 counts current payload bytes, r15 is the previous length, and ebp records whether a previous line exists. A zero previous length alone cannot distinguish the first line from an earlier empty line."
+            ),
+            block!(
+                "Collect a bounded payload",
+                ".read:",
+                Some(".line:"),
+                "Read bytes until LF or EOF, checking failures first. Test LF before the capacity check so a payload of exactly 8192 bytes can still be terminated. NUL is ordinary payload data."
+            ),
+            block!(
+                "Handle record boundaries",
+                ".line:",
+                Some("compare_and_emit:"),
+                "Every LF triggers a comparison, including for empty lines. EOF triggers one only when payload bytes remain. The helper resets r14 after each record, so a final LF never creates an extra blank line."
+            ),
+            block!(
+                "Compare length before bytes",
+                "compare_and_emit:",
+                Some(".emit:"),
+                "A first line or changed length must be emitted. Otherwise compare exactly r14 bytes; matching lengths make an empty comparison a valid duplicate. Equal adjacent records skip output."
+            ),
+            block!(
+                "Write one changed record",
+                ".emit:",
+                Some(".remember:"),
+                "Emit the current payload and one LF. This intentionally normalizes an unterminated final record; the comparison itself excludes the input newline."
+            ),
+            block!(
+                "Remember the emitted bytes",
+                ".remember:",
+                None,
+                "cld selects forward string operations. rep movsb copies rcx bytes from rsi to rdi while advancing both pointers. Save the length, set the presence flag and reset the next line's counter."
+            ),
+        ],
+        "hexdump" => &[
+            block!(
+                "Keep separate input and output buffers",
+                "main:",
+                Some(".read:"),
+                "r12 points to binary input, r13 to a 48-byte output row, and rbx to the hexadecimal lookup table. r14 counts input bytes currently represented in that row."
+            ),
+            block!(
+                "Preserve a partial row across reads",
+                ".read:",
+                Some(".encode:"),
+                "Read up to 4096 bytes, saving the actual count in rbp and resetting only the chunk index r15. Do not clear r14 here: a short previous chunk may have left an incomplete output row."
+            ),
+            block!(
+                "Convert a byte into two nibbles",
+                ".encode:",
+                Some(".flush:"),
+                "Shift by four to select the high nibble and mask with fifteen for the low nibble. Index the digit table twice. Three output positions belong to each input byte: two digits and a separator."
+            ),
+            block!(
+                "Flush exactly sixteen bytes",
+                ".flush:",
+                Some(".eof:"),
+                "A complete row occupies 48 output bytes. Replace its last space with LF, write the row and clear its byte count. Resume the current input chunk before requesting another."
+            ),
+            block!(
+                "Finish a partial final row",
+                ".eof:",
+                None,
+                "If a partial row exists, its output length is three times the byte count. Replace the final separator with LF and write only that slice. Empty input and exact full rows need no extra newline."
+            ),
+        ],
+        "strings" => &[
+            block!(
+                "Reserve only the minimum prefix",
+                "main:",
+                Some(".read:"),
+                "The four-byte prefix is the only run-specific storage. ebx is a saturating state: zero through three buffered bytes, or four meaning this run is already being emitted."
+            ),
+            block!(
+                "Carry run state through chunks",
+                ".read:",
+                Some(".classify:"),
+                "Read up to 4096 bytes and track the actual count separately from the index. Keep ebx and the prefix intact so a printable run can span any number of reads."
+            ),
+            block!(
+                "Classify printable ASCII",
+                ".classify:",
+                Some(".prefix:"),
+                "Accept inclusive byte values 32 through 126. Everything else ends the run. Once ebx reaches four, branch directly to streaming instead of growing an unbounded counter."
+            ),
+            block!(
+                "Delay output until the fourth byte",
+                ".prefix:",
+                Some(".boundary:"),
+                "Before the threshold, store bytes in the small prefix. When the fourth arrives, emit all four together. Later printable bytes are written directly from the input buffer."
+            ),
+            block!(
+                "Advance or finish at EOF",
+                ".boundary:",
+                Some("finish_run:"),
+                "A separator finishes any emitted run and clears its state. Advance the chunk index, then continue reading. EOF also calls the same finish helper so a final printable run gets LF."
+            ),
+            block!(
+                "Discard short runs without output",
+                "finish_run:",
+                None,
+                "Only state four means any bytes reached stdout. Add LF for that state; states zero through three return silently, discarding a prefix shorter than the minimum."
+            ),
+        ],
+        "readelf" => &[
+            block!(
+                "Open one executable candidate",
+                "main:",
+                Some(".read:"),
+                "Require a single path, open it read-only and preserve the returned descriptor in r14. r15 starts at zero as the count of header bytes already collected."
+            ),
+            block!(
+                "Accumulate a complete header",
+                ".read:",
+                Some(".validate:"),
+                "Read into header plus the collected count, requesting only the remaining space. A short positive read continues; EOF before 64 bytes rejects the unsupported input instead of decoding uninitialized storage."
+            ),
+            block!(
+                "Validate before interpreting offsets",
+                ".validate:",
+                Some(".close:"),
+                "Check ELF magic, 64-bit class, little-endian data, both version fields, machine 62 and header size 64. These checks justify the field widths and byte interpretation used below, not the validity of the entire executable."
+            ),
+            block!(
+                "Close the descriptor after reading",
+                ".close:",
+                Some(".type:"),
+                "The header is now in private memory, so no file descriptor is needed for decoding. Check close's result rather than silently reporting success after an operational error."
+            ),
+            block!(
+                "Decode a sixteen-bit type",
+                ".type:",
+                Some(".entry:"),
+                "Write the label, then load the unsigned two-byte e_type field at offset 16 using movzx. print_uint expects a value in rax and supplies its own newline."
+            ),
+            block!(
+                "Decode a sixty-four-bit address",
+                ".entry:",
+                Some(".headers:"),
+                "e_entry is eight bytes at offset 24. A full rax load preserves the address width. The output is decimal metadata, not machine-code disassembly or a promise the entry is executable."
+            ),
+            block!(
+                "Read the raw program-header count",
+                ".headers:",
+                None,
+                "Load the two-byte e_phnum field at offset 56. This deliberately reports the raw header value without following section zero for ELF extended numbering, then returns success."
+            ),
+        ],
+        "cmp" => &[
+            block!(
+                "Map and retain both file slices",
+                "main:",
+                Some(".bounds:"),
+                "Save the second path before replacing the initial argument registers. map_file returns an address in rax and length in rdx; keep both pairs in r12/r14 and r13/r15 for comparison and cleanup."
+            ),
+            block!(
+                "Never read beyond the shorter mapping",
+                ".bounds:",
+                Some(".lengths:"),
+                "Use an unsigned conditional move to compute the smaller length. Check the index against that bound before touching either address. A zero length avoids dereferencing the unmapped empty-file representation."
+            ),
+            block!(
+                "Distinguish a prefix from equality",
+                ".lengths:",
+                Some(".cleanup:"),
+                "Matching common bytes do not imply equal files: their complete lengths must match too. Save zero for equality or one for a difference. This quiet implementation does not write comparison output."
+            ),
+            block!(
+                "Release both mappings",
+                ".cleanup:",
+                Some("map_file:"),
+                "Pass each mapping's original address and length to unmap_file, then return the saved comparison status in eax. Length, not address zero, indicates whether an empty file needs cleanup."
+            ),
+            block!(
+                "Open without waiting on a FIFO",
+                "map_file:",
+                Some(".stat:"),
+                "O_RDONLY plus O_NONBLOCK permits regular-file access but avoids waiting for a writer if the supplied path is a FIFO. Preserve the descriptor in r8; fstat will decide whether this file type is supported."
+            ),
+            block!(
+                "Validate type and logical size",
+                ".stat:",
+                Some(".map:"),
+                "fstat fills the Linux x86-64 metadata layout. Mask st_mode at offset 24 to require a regular file, then bound st_size at offset 48 to 64 MiB. A zero length takes the no-mapping branch."
+            ),
+            block!(
+                "Pass all six mmap arguments",
+                ".map:",
+                Some(".empty:"),
+                "Request any address in rdi, length in rsi, PROT_READ in rdx, MAP_PRIVATE in r10, the descriptor in r8 and offset zero in r9. The fourth syscall argument is r10, not the C ABI's rcx."
+            ),
+            block!(
+                "Keep the mapping after closing its descriptor",
+                ".empty:",
+                Some("unmap_file:"),
+                "An empty file returns a zero address/length pair. Save that pair or the mapping result across close using the stack. Closing a descriptor does not invalidate an existing mmap region."
+            ),
+            block!(
+                "Skip empty mappings during cleanup",
+                "unmap_file:",
+                Some("cmp_error:"),
+                "munmap requires a nonzero length. Skip it for empty files and check it for every real region. This helper preserves the saved comparison status and both address/length pairs."
+            ),
+            block!(
+                "Separate differences from operational errors",
+                "cmp_error:",
+                None,
+                "Reuse the shared direct diagnostic writer but choose status two. A quiet difference returns one without a diagnostic; malformed input, unsupported files and mapping or cleanup failures must not look like a comparison result."
+            ),
+        ],
+        "xargs" => &[
+            block!(
+                "Construct argv and preserve envp",
+                "main:",
+                Some(".read:"),
+                "Require an absolute executable path. The child's argv contains that path, the line buffer and a zero-filled NULL slot. envp begins after argc argv pointers plus their NULL terminator on the original stack."
+            ),
+            block!(
+                "Read one literal argument",
+                ".read:",
+                Some(".launch:"),
+                "Treat every LF-delimited line as one argument, including spaces and shell metacharacters. Reject embedded NUL because execve strings are NUL-terminated. Reserve a separate terminator byte beyond the 4096-byte payload limit."
+            ),
+            block!(
+                "Handle empty records and final EOF",
+                ".launch:",
+                Some("run_child:"),
+                "Each LF launches even an empty payload, then resets the line counter. At EOF launch only a remaining unterminated payload. No input means no child process."
+            ),
+            block!(
+                "Branch on fork's two returns",
+                "run_child:",
+                Some(".wait:"),
+                "Terminate the argument string before forking. A negative result is an error, zero identifies the child, and a positive result is the child's PID in the parent. Keep that PID in r15 for an exact wait."
+            ),
+            block!(
+                "Reap the specific child before continuing",
+                ".wait:",
+                Some(".child:"),
+                "wait4 receives the saved PID, a status pointer, zero options and no rusage destination. Retry EINTR. Raw status zero means normal exit zero; every other status stops this simplified runner after the child has been reaped."
+            ),
+            block!(
+                "Redirect only the child's stdin",
+                ".child:",
+                Some(".exec:"),
+                "Open /dev/null, duplicate its descriptor onto stdin and close the extra descriptor when needed. The child cannot consume the parent's remaining input records. stdout and stderr stay inherited."
+            ),
+            block!(
+                "Replace the child process image",
+                ".exec:",
+                None,
+                "Pass the executable path, constructed argv and inherited environment to execve. Success never returns to these instructions. A return means failure and must terminate the child rather than accidentally entering the parent's loop."
+            ),
+        ],
+        "dd" => &[
+            block!(
+                "Parse a bounded block budget",
+                "main:",
+                Some(".block:"),
+                "Require one decimal count, pass a maximum of 1024 in r8 to parse_uint, and retain the result in r14. Zero is meaningful: it must exit without consuming input."
+            ),
+            block!(runtime "Reuse overflow-checked decimal parsing", "parse_uint:", Some("; Fatal helpers"), "The shared helper rejects empty strings and nondecimal bytes, multiplies the accumulated value by ten with an overflow check, adds the next digit and checks the caller's bound after every step. It returns the value in rax."),
+            block!(
+                "Begin a fresh block",
+                ".block:",
+                Some(".fill:"),
+                "Check the remaining budget before reading anything. Reset r15 to zero only when beginning another block; short reads will accumulate into this same counter."
+            ),
+            block!(
+                "Fill the unused buffer suffix",
+                ".fill:",
+                Some(".write:"),
+                "Read into buffer plus r15 and request 4096 minus r15 bytes. A positive short read advances the count and loops. EOF is distinct: it may leave a partial block that still needs output."
+            ),
+            block!(
+                "Write full or final partial blocks",
+                ".write:",
+                None,
+                "Write exactly r15 bytes, spend one block of the budget and start again. EOF with zero accumulated bytes exits without writing. Stopping at the budget never reads ahead into another block."
+            ),
+        ],
+        "truncate" => &[
+            block!(
+                "Validate before opening the destination",
+                "main:",
+                Some(".open:"),
+                "Accept length and path, cap the logical length at one GiB, and parse before any filesystem change. Keep the validated length in r15 while open returns the descriptor."
+            ),
+            block!(runtime "Reject invalid and excessive lengths", "parse_uint:", Some("; Fatal helpers"), "The shared parser requires at least one decimal digit, checks multiplication and addition, and compares each accumulated value with the bound in r8. A malformed length exits before a file can be created or resized."),
+            block!(
+                "Avoid truncating as a side effect of open",
+                ".open:",
+                Some(".resize:"),
+                "Use O_WRONLY and O_CREAT but not O_TRUNC. O_NONBLOCK avoids waiting for a reader on an unsupported FIFO path. New files request owner read/write permissions, further restricted by umask."
+            ),
+            block!(
+                "Resize through the descriptor",
+                ".resize:",
+                Some(".close:"),
+                "Pass the open descriptor and validated byte length to ftruncate. Shrinking destroys data beyond EOF; extending creates zero-readable bytes without promising physical allocation."
+            ),
+            block!(
+                "Check close before returning",
+                ".close:",
+                None,
+                "Close the descriptor and check its result. Only then return zero. The command prints nothing on success, so inspect the result with the separate stat lesson."
+            ),
+        ],
+        "mkfifo" => &[
+            block!(
+                "Combine file-type and permission bits",
+                "main:",
+                Some(".create:"),
+                "Require one path. Octal 010000 selects a FIFO and 0600 requests owner read/write permissions. Device number zero is unused for this file type; no ordinary file contents are created."
+            ),
+            block!(
+                "Create a named communication endpoint",
+                ".create:",
+                None,
+                "mknod creates the FIFO or returns a negative errno, such as an existing path. Creation does not wait for a peer; later blocking opens by readers and writers are the rendezvous."
+            ),
+        ],
         id => panic!("missing guided walkthrough for {id}"),
     };
     blocks

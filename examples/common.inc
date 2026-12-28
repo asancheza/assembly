@@ -9,9 +9,17 @@ SYS_write      equ 1
 SYS_open       equ 2
 SYS_close      equ 3
 SYS_stat       equ 4
+SYS_fstat      equ 5
+SYS_mmap       equ 9
+SYS_munmap     equ 11
+SYS_dup2       equ 33
 SYS_nanosleep  equ 35
+SYS_fork       equ 57
+SYS_execve     equ 59
 SYS_exit       equ 60
+SYS_wait4      equ 61
 SYS_uname      equ 63
+SYS_ftruncate  equ 77
 SYS_getcwd     equ 79
 SYS_rename     equ 82
 SYS_mkdir      equ 83
@@ -22,6 +30,7 @@ SYS_readlink   equ 89
 SYS_chmod      equ 90
 SYS_sysinfo    equ 99
 SYS_getuid     equ 102
+SYS_mknod      equ 133
 SYS_time       equ 201
 SYS_getdents64 equ 217
 
@@ -101,6 +110,28 @@ print_uint:
     sub rdx, rsi
     mov edi, 1
     jmp write_all
+
+; rsi=nonempty decimal string, r8=bound (0..2^63-1) -> rax=value.
+; Destroys rdx,rsi and flags. Invalid/overflowing input exits through usage.
+parse_uint:
+    cmp byte [rsi], 0
+    je usage
+    xor eax, eax
+.digit:
+    movzx edx, byte [rsi]
+    sub edx, '0'
+    cmp edx, 9
+    ja usage
+    imul rax, rax, 10
+    jo usage
+    add rax, rdx
+    jc usage
+    cmp rax, r8
+    ja usage
+    inc rsi
+    cmp byte [rsi], 0
+    jne .digit
+    ret
 
 ; Fatal helpers use a direct write to avoid recursively failing write_all.
 fail:

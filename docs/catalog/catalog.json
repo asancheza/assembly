@@ -84,8 +84,8 @@
           "title": "Enter without a C runtime",
           "explanation": "The kernel enters _start with argc on the stack. We keep argc in r12 and argv in r13, then call the lesson's main label. call saves a return address so main can return with ret.",
           "file": "examples/common.inc",
-          "start_line": 41,
-          "end_line": 44,
+          "start_line": 50,
+          "end_line": 53,
           "code": "_start:\n    mov r12, [rsp]               ; argc\n    lea r13, [rsp + 8]           ; argv; envp follows its NULL terminator\n    call main"
         },
         {
@@ -100,8 +100,8 @@
           "title": "Hand the status to Linux",
           "explanation": "Back in _start, move the returned value into the first syscall argument, rdi. Put exit's Linux x86-64 number 60 in eax and execute syscall. This ends the process rather than returning to a caller.",
           "file": "examples/common.inc",
-          "start_line": 45,
-          "end_line": 48,
+          "start_line": 54,
+          "end_line": 57,
           "code": "    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n"
         }
       ]
@@ -136,8 +136,8 @@
           "title": "Enter without a C runtime",
           "explanation": "The kernel enters _start with argc on the stack. We keep argc in r12 and argv in r13, then call the lesson's main label. call saves a return address so main can return with ret.",
           "file": "examples/common.inc",
-          "start_line": 41,
-          "end_line": 44,
+          "start_line": 50,
+          "end_line": 53,
           "code": "_start:\n    mov r12, [rsp]               ; argc\n    lea r13, [rsp + 8]           ; argv; envp follows its NULL terminator\n    call main"
         },
         {
@@ -152,8 +152,8 @@
           "title": "Hand the status to Linux",
           "explanation": "Back in _start, move the returned value into the first syscall argument, rdi. Put exit's Linux x86-64 number 60 in eax and execute syscall. This ends the process rather than returning to a caller.",
           "file": "examples/common.inc",
-          "start_line": 45,
-          "end_line": 48,
+          "start_line": 54,
+          "end_line": 57,
           "code": "    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n"
         }
       ]
@@ -2254,10 +2254,840 @@
           "code": ".begin:\n    mov r14d, 1\n.number:\n    cmp r14, r15\n    ja .done\n    mov rax, r14\n    call print_uint\n    inc r14\n    jmp .number\n.done:\n    xor eax, eax\n    ret"
         }
       ]
+    },
+    {
+      "id": "sort",
+      "title": "Order records without copying their payloads",
+      "summary": "Sort bounded lines through pointer-and-length tables.",
+      "category": "Streams",
+      "level": "Advanced",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "pointer tables",
+        "unsigned comparison",
+        "stable sorting",
+        "algorithmic complexity"
+      ],
+      "explanation": "Keep input bytes in one arena and build parallel tables of line addresses and lengths. Compare bytes as unsigned values; when prefixes match, the shorter line comes first. Bubble sort swaps only table entries, leaving the payload untouched. Equal lines keep their order.",
+      "steps": [
+        "Read at most 64 KiB, using one extra byte to detect oversized input.",
+        "Split LF-delimited records into at most 256 pointer/length pairs.",
+        "Compare adjacent records and swap the two pairs when out of order.",
+        "Write each sorted payload followed by LF."
+      ],
+      "build": "make",
+      "run": "printf 'pear\\napple\\npear\\n' | ./build/sort",
+      "expected": "apple\npear\npear\n",
+      "limits": "stdin only, at most 65536 input bytes including LF and 256 lines. Unsigned byte order, not locale or numeric order. A final unterminated line gains LF. Quadratic bubble sort is intentional for small inputs; no flags.",
+      "exercise": "Replace bubble sort with insertion sort or merge sort and measure comparisons on already sorted and reverse-sorted input.",
+      "source": "%include \"common.inc\"\nsection .bss\ninput: resb 65537\nstarts: resq 256\nlengths: resq 256\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n    lea r13, [input]\n.read:\n    xor edi, edi\n    lea rsi, [r13 + r14]\n    mov edx, 65537\n    sub rdx, r14\n    call read_retry\n    test rax, rax\n    js fail\n    jz .split\n    add r14, rax\n    cmp r14, 65536\n    ja usage\n    jmp .read\n.split:\n    lea rbx, [starts]\n    lea r12, [lengths]\n    xor ebp, ebp\n    xor r15d, r15d\n    xor r8d, r8d\n.scan:\n    cmp r15, r14\n    jae .last\n    cmp byte [r13 + r15], 10\n    je .record\n    inc r15\n    jmp .scan\n.record:\n    call save_line\n    inc r15\n    mov r8, r15\n    jmp .scan\n.last:\n    cmp r8, r14\n    je .sort\n    call save_line\n.sort:\n    mov r14, rbp\n    dec r14\n    jle .output\n.pass:\n    xor r15d, r15d\n.pair:\n    mov rsi, [rbx + r15*8]\n    mov rdx, [r12 + r15*8]\n    mov rdi, [rbx + r15*8 + 8]\n    mov rcx, [r12 + r15*8 + 8]\n    call compare_lines\n    test eax, eax\n    jle .next\n.swap:\n    mov r8, [rbx + r15*8]\n    mov r9, [rbx + r15*8 + 8]\n    mov [rbx + r15*8], r9\n    mov [rbx + r15*8 + 8], r8\n    mov r8, [r12 + r15*8]\n    mov r9, [r12 + r15*8 + 8]\n    mov [r12 + r15*8], r9\n    mov [r12 + r15*8 + 8], r8\n.next:\n    inc r15\n    cmp r15, r14\n    jb .pair\n    dec r14\n    jnz .pass\n.output:\n    xor r15d, r15d\n.write:\n    cmp r15, rbp\n    jae .done\n    mov rsi, [rbx + r15*8]\n    mov rdx, [r12 + r15*8]\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    inc r15\n    jmp .write\n.done:\n    xor eax, eax\n    ret\n\nsave_line:\n    cmp rbp, 256\n    jae usage\n    lea rax, [r13 + r8]\n    mov [rbx + rbp*8], rax\n    mov rax, r15\n    sub rax, r8\n    mov [r12 + rbp*8], rax\n    inc rbp\n    ret\n\ncompare_lines:\n    xor r8d, r8d\n.byte:\n    cmp r8, rdx\n    jae .length\n    cmp r8, rcx\n    jae .length\n    mov al, [rsi + r8]\n    cmp al, [rdi + r8]\n    jb .less\n    ja .greater\n    inc r8\n    jmp .byte\n.length:\n    cmp rdx, rcx\n    jb .less\n    ja .greater\n    xor eax, eax\n    ret\n.less:\n    mov eax, -1\n    ret\n.greater:\n    mov eax, 1\n    ret\n",
+      "parts": [
+        {
+          "title": "Fill one bounded arena",
+          "explanation": "Read into the unused end of a 65537-byte arena. The extra byte detects input over the 65536-byte contract, even when the previous read filled the allowed space exactly. Short reads do not mean EOF.",
+          "file": "examples/sort.asm",
+          "start_line": 7,
+          "end_line": 24,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n    lea r13, [input]\n.read:\n    xor edi, edi\n    lea rsi, [r13 + r14]\n    mov edx, 65537\n    sub rdx, r14\n    call read_retry\n    test rax, rax\n    js fail\n    jz .split\n    add r14, rax\n    cmp r14, 65536\n    ja usage\n    jmp .read"
+        },
+        {
+          "title": "Scan without changing the payload",
+          "explanation": "rbx and r12 point to parallel address and length tables. rbp counts records, r15 scans the arena, and r8 marks the current line start. Look for LF, not NUL, so binary payload bytes remain meaningful.",
+          "file": "examples/sort.asm",
+          "start_line": 25,
+          "end_line": 37,
+          "code": ".split:\n    lea rbx, [starts]\n    lea r12, [lengths]\n    xor ebp, ebp\n    xor r15d, r15d\n    xor r8d, r8d\n.scan:\n    cmp r15, r14\n    jae .last\n    cmp byte [r13 + r15], 10\n    je .record\n    inc r15\n    jmp .scan"
+        },
+        {
+          "title": "Record terminated and final lines",
+          "explanation": "Each LF saves the preceding slice, including empty lines. Move the start past that LF. At EOF save a remaining unterminated payload, but do not invent an empty record after a final LF.",
+          "file": "examples/sort.asm",
+          "start_line": 38,
+          "end_line": 46,
+          "code": ".record:\n    call save_line\n    inc r15\n    mov r8, r15\n    jmp .scan\n.last:\n    cmp r8, r14\n    je .sort\n    call save_line"
+        },
+        {
+          "title": "Compare adjacent table entries",
+          "explanation": "Bubble sort shrinks the unsorted suffix after each pass. Load two addresses and two lengths into the comparator. A nonpositive result keeps their order, including equal payloads.",
+          "file": "examples/sort.asm",
+          "start_line": 47,
+          "end_line": 60,
+          "code": ".sort:\n    mov r14, rbp\n    dec r14\n    jle .output\n.pass:\n    xor r15d, r15d\n.pair:\n    mov rsi, [rbx + r15*8]\n    mov rdx, [r12 + r15*8]\n    mov rdi, [rbx + r15*8 + 8]\n    mov rcx, [r12 + r15*8 + 8]\n    call compare_lines\n    test eax, eax\n    jle .next"
+        },
+        {
+          "title": "Swap metadata, not whole lines",
+          "explanation": "Swap both addresses and both lengths together; otherwise a pointer could acquire another line's size. Increment the pair index and reduce the pass boundary until all records are ordered.",
+          "file": "examples/sort.asm",
+          "start_line": 61,
+          "end_line": 75,
+          "code": ".swap:\n    mov r8, [rbx + r15*8]\n    mov r9, [rbx + r15*8 + 8]\n    mov [rbx + r15*8], r9\n    mov [rbx + r15*8 + 8], r8\n    mov r8, [r12 + r15*8]\n    mov r9, [r12 + r15*8 + 8]\n    mov [r12 + r15*8], r9\n    mov [r12 + r15*8 + 8], r8\n.next:\n    inc r15\n    cmp r15, r14\n    jb .pair\n    dec r14\n    jnz .pass"
+        },
+        {
+          "title": "Emit normalized records",
+          "explanation": "Walk the reordered tables, writing each exact payload and one LF. An empty input table exits without output. The original arena was never rearranged.",
+          "file": "examples/sort.asm",
+          "start_line": 76,
+          "end_line": 93,
+          "code": ".output:\n    xor r15d, r15d\n.write:\n    cmp r15, rbp\n    jae .done\n    mov rsi, [rbx + r15*8]\n    mov rdx, [r12 + r15*8]\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    inc r15\n    jmp .write\n.done:\n    xor eax, eax\n    ret\n"
+        },
+        {
+          "title": "Bound the pointer table",
+          "explanation": "Reject record 257 before storing anything past the tables. Save an address computed from arena base plus start offset and a length computed as end minus start. Increment only the record count.",
+          "file": "examples/sort.asm",
+          "start_line": 94,
+          "end_line": 104,
+          "code": "save_line:\n    cmp rbp, 256\n    jae usage\n    lea rax, [r13 + r8]\n    mov [rbx + rbp*8], rax\n    mov rax, r15\n    sub rax, r8\n    mov [r12 + rbp*8], rax\n    inc rbp\n    ret\n"
+        },
+        {
+          "title": "Compare bytes as unsigned values",
+          "explanation": "Check both lengths before either memory access. jb and ja compare bytes without treating values above 127 as negative. Continue only while bytes are equal.",
+          "file": "examples/sort.asm",
+          "start_line": 105,
+          "end_line": 117,
+          "code": "compare_lines:\n    xor r8d, r8d\n.byte:\n    cmp r8, rdx\n    jae .length\n    cmp r8, rcx\n    jae .length\n    mov al, [rsi + r8]\n    cmp al, [rdi + r8]\n    jb .less\n    ja .greater\n    inc r8\n    jmp .byte"
+        },
+        {
+          "title": "Break prefix ties by length",
+          "explanation": "If the common prefix matched, the shorter record sorts first. Return -1, zero or one in eax; the caller interprets that signed result rather than relying on flags surviving the call.",
+          "file": "examples/sort.asm",
+          "start_line": 118,
+          "end_line": 129,
+          "code": ".length:\n    cmp rdx, rcx\n    jb .less\n    ja .greater\n    xor eax, eax\n    ret\n.less:\n    mov eax, -1\n    ret\n.greater:\n    mov eax, 1\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "uniq",
+      "title": "Remember exactly one previous record",
+      "summary": "Suppress adjacent duplicate lines with bounded byte comparisons.",
+      "category": "Streams",
+      "level": "Intermediate",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "record equality",
+        "state machines",
+        "rep movsb",
+        "direction flag"
+      ],
+      "explanation": "uniq is not a global set: a repeated line is removed only when it immediately follows the same payload. Compare lengths before bytes, then retain the emitted payload in a second buffer. A separate presence flag distinguishes an empty previous line from having no previous line.",
+      "steps": [
+        "Collect one LF-delimited payload of at most 8192 bytes.",
+        "Compare its length and bytes with the previous emitted line.",
+        "Emit a changed line and copy it using cld followed by rep movsb.",
+        "Process a final unterminated payload and normalize output records with LF."
+      ],
+      "build": "make",
+      "run": "printf 'a\\na\\nb\\na\\n' | ./build/uniq",
+      "expected": "a\nb\na\n",
+      "limits": "Adjacent exact byte matches only; stdin, no flags or counts. At most 8192 payload bytes per line; NUL bytes are supported. Output lines always end in LF, including an unterminated final input line.",
+      "exercise": "Add a bounded duplicate counter and a count-prefix mode without accidentally merging nonadjacent lines.",
+      "source": "%include \"common.inc\"\nsection .bss\nline: resb 8192\nprevious: resb 8192\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n    xor r15d, r15d\n    xor ebp, ebp\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp byte [input], 10\n    je .line\n    cmp r14, 8192\n    jae usage\n    lea rsi, [line]\n    mov al, [input]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read\n.line:\n    call compare_and_emit\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    call compare_and_emit\n.done:\n    xor eax, eax\n    ret\n\ncompare_and_emit:\n    test ebp, ebp\n    jz .emit\n    cmp r14, r15\n    jne .emit\n    lea rsi, [line]\n    lea rdi, [previous]\n    xor ecx, ecx\n.compare:\n    cmp rcx, r14\n    jae .reset\n    mov al, [rsi + rcx]\n    cmp al, [rdi + rcx]\n    jne .emit\n    inc rcx\n    jmp .compare\n.emit:\n    lea rsi, [line]\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n.remember:\n    lea rsi, [line]\n    lea rdi, [previous]\n    mov rcx, r14\n    cld\n    rep movsb\n    mov r15, r14\n    mov ebp, 1\n.reset:\n    xor r14d, r14d\n    ret\n",
+      "parts": [
+        {
+          "title": "Distinguish empty history from an empty line",
+          "explanation": "r14 counts current payload bytes, r15 is the previous length, and ebp records whether a previous line exists. A zero previous length alone cannot distinguish the first line from an earlier empty line.",
+          "file": "examples/uniq.asm",
+          "start_line": 7,
+          "end_line": 12,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n    xor r15d, r15d\n    xor ebp, ebp"
+        },
+        {
+          "title": "Collect a bounded payload",
+          "explanation": "Read bytes until LF or EOF, checking failures first. Test LF before the capacity check so a payload of exactly 8192 bytes can still be terminated. NUL is ordinary payload data.",
+          "file": "examples/uniq.asm",
+          "start_line": 13,
+          "end_line": 29,
+          "code": ".read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp byte [input], 10\n    je .line\n    cmp r14, 8192\n    jae usage\n    lea rsi, [line]\n    mov al, [input]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read"
+        },
+        {
+          "title": "Handle record boundaries",
+          "explanation": "Every LF triggers a comparison, including for empty lines. EOF triggers one only when payload bytes remain. The helper resets r14 after each record, so a final LF never creates an extra blank line.",
+          "file": "examples/uniq.asm",
+          "start_line": 30,
+          "end_line": 40,
+          "code": ".line:\n    call compare_and_emit\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    call compare_and_emit\n.done:\n    xor eax, eax\n    ret\n"
+        },
+        {
+          "title": "Compare length before bytes",
+          "explanation": "A first line or changed length must be emitted. Otherwise compare exactly r14 bytes; matching lengths make an empty comparison a valid duplicate. Equal adjacent records skip output.",
+          "file": "examples/uniq.asm",
+          "start_line": 41,
+          "end_line": 56,
+          "code": "compare_and_emit:\n    test ebp, ebp\n    jz .emit\n    cmp r14, r15\n    jne .emit\n    lea rsi, [line]\n    lea rdi, [previous]\n    xor ecx, ecx\n.compare:\n    cmp rcx, r14\n    jae .reset\n    mov al, [rsi + rcx]\n    cmp al, [rdi + rcx]\n    jne .emit\n    inc rcx\n    jmp .compare"
+        },
+        {
+          "title": "Write one changed record",
+          "explanation": "Emit the current payload and one LF. This intentionally normalizes an unterminated final record; the comparison itself excludes the input newline.",
+          "file": "examples/uniq.asm",
+          "start_line": 57,
+          "end_line": 64,
+          "code": ".emit:\n    lea rsi, [line]\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all"
+        },
+        {
+          "title": "Remember the emitted bytes",
+          "explanation": "cld selects forward string operations. rep movsb copies rcx bytes from rsi to rdi while advancing both pointers. Save the length, set the presence flag and reset the next line's counter.",
+          "file": "examples/uniq.asm",
+          "start_line": 65,
+          "end_line": 75,
+          "code": ".remember:\n    lea rsi, [line]\n    lea rdi, [previous]\n    mov rcx, r14\n    cld\n    rep movsb\n    mov r15, r14\n    mov ebp, 1\n.reset:\n    xor r14d, r14d\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "hexdump",
+      "title": "Render bytes as hexadecimal nibbles",
+      "summary": "Inspect binary stdin in sixteen-byte rows.",
+      "category": "Binary",
+      "level": "Intermediate",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "nibbles",
+        "lookup tables",
+        "buffered output",
+        "binary representation"
+      ],
+      "explanation": "A byte contains two four-bit nibbles. Shift right by four for the high nibble and mask with fifteen for the low nibble; each indexes a hexadecimal digit table. Keep row state across read boundaries and replace the final separator with LF.",
+      "steps": [
+        "Read binary chunks while retaining a partially filled output row.",
+        "Convert each byte to two lowercase digits and a separator.",
+        "Flush sixteen-byte rows and terminate a final partial row without padding."
+      ],
+      "build": "make",
+      "run": "printf 'ABC\\n' | ./build/hexdump",
+      "expected": "41 42 43 0a\n",
+      "limits": "stdin only; sixteen input bytes per row, lowercase two-digit hex separated by spaces. No offsets, ASCII column, duplicate-row suppression, format strings or flags.",
+      "exercise": "Add an offset column and printable-ASCII gutter while handling partial final rows.",
+      "source": "%include \"common.inc\"\nsection .rodata\ndigits: db '0123456789abcdef'\nsection .bss\ninput: resb 4096\nrow: resb 48\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea r12, [input]\n    lea r13, [row]\n    lea rbx, [digits]\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    mov rsi, r12\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov rbp, rax\n    xor r15d, r15d\n.encode:\n    movzx eax, byte [r12 + r15]\n    mov edx, eax\n    shr eax, 4\n    and edx, 15\n    mov al, [rbx + rax]\n    mov dl, [rbx + rdx]\n    lea r10, [r14 + r14*2]\n    mov [r13 + r10], al\n    mov [r13 + r10 + 1], dl\n    mov byte [r13 + r10 + 2], ' '\n    inc r14\n    cmp r14, 16\n    jne .advance\n.flush:\n    mov byte [r13 + 47], 10\n    mov rsi, r13\n    mov edx, 48\n    mov edi, 1\n    call write_all\n    xor r14d, r14d\n.advance:\n    inc r15\n    cmp r15, rbp\n    jb .encode\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    lea rdx, [r14 + r14*2]\n    mov byte [r13 + rdx - 1], 10\n    mov rsi, r13\n    mov edi, 1\n    call write_all\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Keep separate input and output buffers",
+          "explanation": "r12 points to binary input, r13 to a 48-byte output row, and rbx to the hexadecimal lookup table. r14 counts input bytes currently represented in that row.",
+          "file": "examples/hexdump.asm",
+          "start_line": 8,
+          "end_line": 14,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    lea r12, [input]\n    lea r13, [row]\n    lea rbx, [digits]\n    xor r14d, r14d"
+        },
+        {
+          "title": "Preserve a partial row across reads",
+          "explanation": "Read up to 4096 bytes, saving the actual count in rbp and resetting only the chunk index r15. Do not clear r14 here: a short previous chunk may have left an incomplete output row.",
+          "file": "examples/hexdump.asm",
+          "start_line": 15,
+          "end_line": 24,
+          "code": ".read:\n    xor edi, edi\n    mov rsi, r12\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov rbp, rax\n    xor r15d, r15d"
+        },
+        {
+          "title": "Convert a byte into two nibbles",
+          "explanation": "Shift by four to select the high nibble and mask with fifteen for the low nibble. Index the digit table twice. Three output positions belong to each input byte: two digits and a separator.",
+          "file": "examples/hexdump.asm",
+          "start_line": 25,
+          "end_line": 38,
+          "code": ".encode:\n    movzx eax, byte [r12 + r15]\n    mov edx, eax\n    shr eax, 4\n    and edx, 15\n    mov al, [rbx + rax]\n    mov dl, [rbx + rdx]\n    lea r10, [r14 + r14*2]\n    mov [r13 + r10], al\n    mov [r13 + r10 + 1], dl\n    mov byte [r13 + r10 + 2], ' '\n    inc r14\n    cmp r14, 16\n    jne .advance"
+        },
+        {
+          "title": "Flush exactly sixteen bytes",
+          "explanation": "A complete row occupies 48 output bytes. Replace its last space with LF, write the row and clear its byte count. Resume the current input chunk before requesting another.",
+          "file": "examples/hexdump.asm",
+          "start_line": 39,
+          "end_line": 50,
+          "code": ".flush:\n    mov byte [r13 + 47], 10\n    mov rsi, r13\n    mov edx, 48\n    mov edi, 1\n    call write_all\n    xor r14d, r14d\n.advance:\n    inc r15\n    cmp r15, rbp\n    jb .encode\n    jmp .read"
+        },
+        {
+          "title": "Finish a partial final row",
+          "explanation": "If a partial row exists, its output length is three times the byte count. Replace the final separator with LF and write only that slice. Empty input and exact full rows need no extra newline.",
+          "file": "examples/hexdump.asm",
+          "start_line": 51,
+          "end_line": 61,
+          "code": ".eof:\n    test r14, r14\n    jz .done\n    lea rdx, [r14 + r14*2]\n    mov byte [r13 + rdx - 1], 10\n    mov rsi, r13\n    mov edi, 1\n    call write_all\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "strings",
+      "title": "Recognize runs inside binary data",
+      "summary": "Extract printable ASCII sequences without buffering whole strings.",
+      "category": "Binary",
+      "level": "Intermediate",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "finite-state machines",
+        "stream boundaries",
+        "saturating counters"
+      ],
+      "explanation": "Delay output until four consecutive bytes fall in ASCII 32 through 126. Buffer only that four-byte prefix; once the threshold is reached, stream later bytes immediately. Saturate the counter at four so arbitrarily long runs cannot overflow it.",
+      "steps": [
+        "Classify each byte while preserving run state across reads.",
+        "Hold the first four printable bytes, then release the prefix together.",
+        "Stream the remainder and emit LF when the run ends or EOF arrives."
+      ],
+      "build": "make",
+      "run": "printf 'abc\\000hello world\\000done' | ./build/strings",
+      "expected": "hello world\ndone\n",
+      "limits": "stdin only, minimum length four, printable ASCII bytes 32..126. Scans all bytes rather than executable sections; no Unicode, offsets, configurable minimum or flags.",
+      "exercise": "Record each run's starting byte offset without losing runs that cross a read boundary.",
+      "source": "%include \"common.inc\"\nsection .bss\ninput: resb 4096\nprefix: resb 4\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea r12, [input]\n    lea r13, [prefix]\n    xor ebx, ebx\n.read:\n    xor edi, edi\n    mov rsi, r12\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov r14, rax\n    xor r15d, r15d\n.classify:\n    mov al, [r12 + r15]\n    cmp al, 32\n    jb .boundary\n    cmp al, 126\n    ja .boundary\n    cmp ebx, 4\n    je .character\n.prefix:\n    mov [r13 + rbx], al\n    inc ebx\n    cmp ebx, 4\n    jne .advance\n    mov rsi, r13\n    mov edx, 4\n    jmp .write\n.character:\n    lea rsi, [r12 + r15]\n    mov edx, 1\n.write:\n    mov edi, 1\n    call write_all\n    jmp .advance\n.boundary:\n    call finish_run\n    xor ebx, ebx\n.advance:\n    inc r15\n    cmp r15, r14\n    jb .classify\n    jmp .read\n.eof:\n    call finish_run\n    xor eax, eax\n    ret\n\nfinish_run:\n    cmp ebx, 4\n    jne .done\n    lea rsi, [newline]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n.done:\n    ret\n",
+      "parts": [
+        {
+          "title": "Reserve only the minimum prefix",
+          "explanation": "The four-byte prefix is the only run-specific storage. ebx is a saturating state: zero through three buffered bytes, or four meaning this run is already being emitted.",
+          "file": "examples/strings.asm",
+          "start_line": 6,
+          "end_line": 11,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    lea r12, [input]\n    lea r13, [prefix]\n    xor ebx, ebx"
+        },
+        {
+          "title": "Carry run state through chunks",
+          "explanation": "Read up to 4096 bytes and track the actual count separately from the index. Keep ebx and the prefix intact so a printable run can span any number of reads.",
+          "file": "examples/strings.asm",
+          "start_line": 12,
+          "end_line": 21,
+          "code": ".read:\n    xor edi, edi\n    mov rsi, r12\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov r14, rax\n    xor r15d, r15d"
+        },
+        {
+          "title": "Classify printable ASCII",
+          "explanation": "Accept inclusive byte values 32 through 126. Everything else ends the run. Once ebx reaches four, branch directly to streaming instead of growing an unbounded counter.",
+          "file": "examples/strings.asm",
+          "start_line": 22,
+          "end_line": 29,
+          "code": ".classify:\n    mov al, [r12 + r15]\n    cmp al, 32\n    jb .boundary\n    cmp al, 126\n    ja .boundary\n    cmp ebx, 4\n    je .character"
+        },
+        {
+          "title": "Delay output until the fourth byte",
+          "explanation": "Before the threshold, store bytes in the small prefix. When the fourth arrives, emit all four together. Later printable bytes are written directly from the input buffer.",
+          "file": "examples/strings.asm",
+          "start_line": 30,
+          "end_line": 44,
+          "code": ".prefix:\n    mov [r13 + rbx], al\n    inc ebx\n    cmp ebx, 4\n    jne .advance\n    mov rsi, r13\n    mov edx, 4\n    jmp .write\n.character:\n    lea rsi, [r12 + r15]\n    mov edx, 1\n.write:\n    mov edi, 1\n    call write_all\n    jmp .advance"
+        },
+        {
+          "title": "Advance or finish at EOF",
+          "explanation": "A separator finishes any emitted run and clears its state. Advance the chunk index, then continue reading. EOF also calls the same finish helper so a final printable run gets LF.",
+          "file": "examples/strings.asm",
+          "start_line": 45,
+          "end_line": 57,
+          "code": ".boundary:\n    call finish_run\n    xor ebx, ebx\n.advance:\n    inc r15\n    cmp r15, r14\n    jb .classify\n    jmp .read\n.eof:\n    call finish_run\n    xor eax, eax\n    ret\n"
+        },
+        {
+          "title": "Discard short runs without output",
+          "explanation": "Only state four means any bytes reached stdout. Add LF for that state; states zero through three return silently, discarding a prefix shorter than the minimum.",
+          "file": "examples/strings.asm",
+          "start_line": 58,
+          "end_line": 66,
+          "code": "finish_run:\n    cmp ebx, 4\n    jne .done\n    lea rsi, [newline]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n.done:\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "readelf",
+      "title": "Decode an executable header",
+      "summary": "Validate and inspect fixed fields of a Linux x86-64 ELF64 header.",
+      "category": "Binary",
+      "level": "Advanced",
+      "syscalls": [
+        "open(2)",
+        "read(0)",
+        "close(3)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "ELF64",
+        "endianness",
+        "structure offsets",
+        "format validation"
+      ],
+      "explanation": "Read exactly the first 64 bytes, retrying short reads. Validate magic, class, byte order, versions, machine and header size before interpreting offsets. Load the raw type, entry address and program-header count with widths matching their ELF64 fields.",
+      "steps": [
+        "Open one path and accumulate a complete 64-byte header.",
+        "Reject unsupported or truncated headers before decoding fields.",
+        "Read e_type at 16, e_entry at 24 and e_phnum at 56.",
+        "Print labeled unsigned decimal values, not disassembly."
+      ],
+      "build": "make",
+      "run": "./build/readelf ./build/echo",
+      "expected": "Type: 2\nEntry: <decimal _start address>\nProgram headers: <raw header count>\n",
+      "limits": "ELF64 little-endian EM_X86_64 only. Decodes the header, not the full file's validity, segments, sections or instructions. Entry address and count vary by build; angle-bracket fields above are explanatory placeholders. Does not resolve extended program-header numbering. Unsupported/truncated headers exit 2.",
+      "exercise": "Validate each program-header offset against file size before adding segment inspection.",
+      "source": "%include \"common.inc\"\nsection .rodata\ntype_label: db 'Type: '\ntype_len equ $ - type_label\nentry_label: db 'Entry: '\nentry_len equ $ - entry_label\nheaders_label: db 'Program headers: '\nheaders_len equ $ - headers_label\nsection .bss\nheader: resb 64\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    xor esi, esi\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n    xor r15d, r15d\n.read:\n    mov rdi, r14\n    lea rsi, [header]\n    add rsi, r15\n    mov edx, 64\n    sub rdx, r15\n    call read_retry\n    test rax, rax\n    js fail\n    jz usage\n    add r15, rax\n    cmp r15, 64\n    jb .read\n.validate:\n    cmp dword [header], 0x464c457f\n    jne usage\n    cmp byte [header + 4], 2\n    jne usage\n    cmp byte [header + 5], 1\n    jne usage\n    cmp byte [header + 6], 1\n    jne usage\n    cmp word [header + 18], 62\n    jne usage\n    cmp dword [header + 20], 1\n    jne usage\n    cmp word [header + 52], 64\n    jne usage\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n.type:\n    mov edi, 1\n    lea rsi, [type_label]\n    mov edx, type_len\n    call write_all\n    movzx eax, word [header + 16]\n    call print_uint\n.entry:\n    mov edi, 1\n    lea rsi, [entry_label]\n    mov edx, entry_len\n    call write_all\n    mov rax, [header + 24]\n    call print_uint\n.headers:\n    mov edi, 1\n    lea rsi, [headers_label]\n    mov edx, headers_len\n    call write_all\n    movzx eax, word [header + 56]\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Open one executable candidate",
+          "explanation": "Require a single path, open it read-only and preserve the returned descriptor in r14. r15 starts at zero as the count of header bytes already collected.",
+          "file": "examples/readelf.asm",
+          "start_line": 12,
+          "end_line": 23,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    xor esi, esi\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n    xor r15d, r15d"
+        },
+        {
+          "title": "Accumulate a complete header",
+          "explanation": "Read into header plus the collected count, requesting only the remaining space. A short positive read continues; EOF before 64 bytes rejects the unsupported input instead of decoding uninitialized storage.",
+          "file": "examples/readelf.asm",
+          "start_line": 24,
+          "end_line": 36,
+          "code": ".read:\n    mov rdi, r14\n    lea rsi, [header]\n    add rsi, r15\n    mov edx, 64\n    sub rdx, r15\n    call read_retry\n    test rax, rax\n    js fail\n    jz usage\n    add r15, rax\n    cmp r15, 64\n    jb .read"
+        },
+        {
+          "title": "Validate before interpreting offsets",
+          "explanation": "Check ELF magic, 64-bit class, little-endian data, both version fields, machine 62 and header size 64. These checks justify the field widths and byte interpretation used below, not the validity of the entire executable.",
+          "file": "examples/readelf.asm",
+          "start_line": 37,
+          "end_line": 51,
+          "code": ".validate:\n    cmp dword [header], 0x464c457f\n    jne usage\n    cmp byte [header + 4], 2\n    jne usage\n    cmp byte [header + 5], 1\n    jne usage\n    cmp byte [header + 6], 1\n    jne usage\n    cmp word [header + 18], 62\n    jne usage\n    cmp dword [header + 20], 1\n    jne usage\n    cmp word [header + 52], 64\n    jne usage"
+        },
+        {
+          "title": "Close the descriptor after reading",
+          "explanation": "The header is now in private memory, so no file descriptor is needed for decoding. Check close's result rather than silently reporting success after an operational error.",
+          "file": "examples/readelf.asm",
+          "start_line": 52,
+          "end_line": 57,
+          "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Decode a sixteen-bit type",
+          "explanation": "Write the label, then load the unsigned two-byte e_type field at offset 16 using movzx. print_uint expects a value in rax and supplies its own newline.",
+          "file": "examples/readelf.asm",
+          "start_line": 58,
+          "end_line": 64,
+          "code": ".type:\n    mov edi, 1\n    lea rsi, [type_label]\n    mov edx, type_len\n    call write_all\n    movzx eax, word [header + 16]\n    call print_uint"
+        },
+        {
+          "title": "Decode a sixty-four-bit address",
+          "explanation": "e_entry is eight bytes at offset 24. A full rax load preserves the address width. The output is decimal metadata, not machine-code disassembly or a promise the entry is executable.",
+          "file": "examples/readelf.asm",
+          "start_line": 65,
+          "end_line": 71,
+          "code": ".entry:\n    mov edi, 1\n    lea rsi, [entry_label]\n    mov edx, entry_len\n    call write_all\n    mov rax, [header + 24]\n    call print_uint"
+        },
+        {
+          "title": "Read the raw program-header count",
+          "explanation": "Load the two-byte e_phnum field at offset 56. This deliberately reports the raw header value without following section zero for ELF extended numbering, then returns success.",
+          "file": "examples/readelf.asm",
+          "start_line": 72,
+          "end_line": 80,
+          "code": ".headers:\n    mov edi, 1\n    lea rsi, [headers_label]\n    mov edx, headers_len\n    call write_all\n    movzx eax, word [header + 56]\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "cmp",
+      "title": "Compare files through virtual memory",
+      "summary": "Use read-only private mappings for a quiet byte comparison.",
+      "category": "Binary",
+      "level": "Advanced",
+      "syscalls": [
+        "open(2)",
+        "fstat(5)",
+        "mmap(9)",
+        "close(3)",
+        "munmap(11)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "virtual memory",
+        "six-argument syscalls",
+        "mapping lifetime",
+        "file metadata"
+      ],
+      "explanation": "Open and fstat each file, reject unsupported types and sizes, then map nonempty files with PROT_READ and MAP_PRIVATE. Compare only through the smaller length before comparing total sizes. A descriptor can be closed while its mapping remains valid; unmap both regions before returning the result.",
+      "steps": [
+        "Require two regular files, each no larger than 64 MiB.",
+        "Map nonempty files and represent an empty file without a mapping.",
+        "Compare bytes within bounds, then detect unequal lengths.",
+        "Unmap both regions; return 0 for equal, 1 for different and 2 for errors."
+      ],
+      "build": "make",
+      "run": "./build/cmp samples/message.txt samples/message.txt\nprintf 'status=%s\\n' \"$?\"",
+      "expected": "status=0\n",
+      "limits": "Quiet, like cmp -s: no byte offsets or text output. Two stable regular files, at most 64 MiB each; follows symlinks. Do not modify or truncate either file during comparison: MAP_PRIVATE is not a snapshot and concurrent truncation can cause SIGBUS. Setup/mapping/cleanup errors diagnose and exit 2.",
+      "exercise": "Report the first differing byte offset, preserving distinct comparison and output-error statuses.",
+      "source": "%include \"common.inc\"\nsection .bss\nmetadata: resb 144\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    mov rbx, [r13 + 16]\n    call map_file\n    mov r12, rax\n    mov r14, rdx\n    mov rdi, rbx\n    call map_file\n    mov r13, rax\n    mov r15, rdx\n.bounds:\n    mov r8, r14\n    cmp r8, r15\n    cmova r8, r15\n    xor r9d, r9d\n.compare:\n    cmp r9, r8\n    jae .lengths\n    mov al, [r12 + r9]\n    cmp al, [r13 + r9]\n    jne .different\n    inc r9\n    jmp .compare\n.lengths:\n    cmp r14, r15\n    jne .different\n    xor ebx, ebx\n    jmp .cleanup\n.different:\n    mov ebx, 1\n.cleanup:\n    mov rdi, r12\n    mov rsi, r14\n    call unmap_file\n    mov rdi, r13\n    mov rsi, r15\n    call unmap_file\n    mov eax, ebx\n    ret\n\nmap_file:\n    mov esi, 2048              ; O_RDONLY | O_NONBLOCK: do not wait on FIFOs\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js cmp_error\n    mov r8, rax\n.stat:\n    mov rdi, r8\n    lea rsi, [metadata]\n    mov eax, SYS_fstat\n    syscall\n    test rax, rax\n    js cmp_error\n    mov eax, [metadata + 24]\n    and eax, 0xf000\n    cmp eax, 0x8000\n    jne cmp_error\n    mov rsi, [metadata + 48]\n    cmp rsi, 67108864\n    ja cmp_error\n    test rsi, rsi\n    jz .empty\n.map:\n    xor edi, edi\n    mov edx, 1                 ; PROT_READ\n    mov r10d, 2                ; MAP_PRIVATE\n    xor r9d, r9d\n    mov eax, SYS_mmap\n    syscall\n    test rax, rax\n    js cmp_error\n    mov rdx, rsi\n    jmp .close\n.empty:\n    xor eax, eax\n    xor edx, edx\n.close:\n    push rax\n    push rdx\n    mov rdi, r8\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js cmp_error\n    pop rdx\n    pop rax\n    ret\n\nunmap_file:\n    test rsi, rsi\n    jz .done\n    mov eax, SYS_munmap\n    syscall\n    test rax, rax\n    js cmp_error\n.done:\n    ret\n\ncmp_error:\n    lea rsi, [error_text]\n    mov edx, error_len\n    mov r8d, 2\n    jmp report\n",
+      "parts": [
+        {
+          "title": "Map and retain both file slices",
+          "explanation": "Save the second path before replacing the initial argument registers. map_file returns an address in rax and length in rdx; keep both pairs in r12/r14 and r13/r15 for comparison and cleanup.",
+          "file": "examples/cmp.asm",
+          "start_line": 5,
+          "end_line": 16,
+          "code": "main:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    mov rbx, [r13 + 16]\n    call map_file\n    mov r12, rax\n    mov r14, rdx\n    mov rdi, rbx\n    call map_file\n    mov r13, rax\n    mov r15, rdx"
+        },
+        {
+          "title": "Never read beyond the shorter mapping",
+          "explanation": "Use an unsigned conditional move to compute the smaller length. Check the index against that bound before touching either address. A zero length avoids dereferencing the unmapped empty-file representation.",
+          "file": "examples/cmp.asm",
+          "start_line": 17,
+          "end_line": 29,
+          "code": ".bounds:\n    mov r8, r14\n    cmp r8, r15\n    cmova r8, r15\n    xor r9d, r9d\n.compare:\n    cmp r9, r8\n    jae .lengths\n    mov al, [r12 + r9]\n    cmp al, [r13 + r9]\n    jne .different\n    inc r9\n    jmp .compare"
+        },
+        {
+          "title": "Distinguish a prefix from equality",
+          "explanation": "Matching common bytes do not imply equal files: their complete lengths must match too. Save zero for equality or one for a difference. This quiet implementation does not write comparison output.",
+          "file": "examples/cmp.asm",
+          "start_line": 30,
+          "end_line": 36,
+          "code": ".lengths:\n    cmp r14, r15\n    jne .different\n    xor ebx, ebx\n    jmp .cleanup\n.different:\n    mov ebx, 1"
+        },
+        {
+          "title": "Release both mappings",
+          "explanation": "Pass each mapping's original address and length to unmap_file, then return the saved comparison status in eax. Length, not address zero, indicates whether an empty file needs cleanup.",
+          "file": "examples/cmp.asm",
+          "start_line": 37,
+          "end_line": 46,
+          "code": ".cleanup:\n    mov rdi, r12\n    mov rsi, r14\n    call unmap_file\n    mov rdi, r13\n    mov rsi, r15\n    call unmap_file\n    mov eax, ebx\n    ret\n"
+        },
+        {
+          "title": "Open without waiting on a FIFO",
+          "explanation": "O_RDONLY plus O_NONBLOCK permits regular-file access but avoids waiting for a writer if the supplied path is a FIFO. Preserve the descriptor in r8; fstat will decide whether this file type is supported.",
+          "file": "examples/cmp.asm",
+          "start_line": 47,
+          "end_line": 54,
+          "code": "map_file:\n    mov esi, 2048              ; O_RDONLY | O_NONBLOCK: do not wait on FIFOs\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js cmp_error\n    mov r8, rax"
+        },
+        {
+          "title": "Validate type and logical size",
+          "explanation": "fstat fills the Linux x86-64 metadata layout. Mask st_mode at offset 24 to require a regular file, then bound st_size at offset 48 to 64 MiB. A zero length takes the no-mapping branch.",
+          "file": "examples/cmp.asm",
+          "start_line": 55,
+          "end_line": 70,
+          "code": ".stat:\n    mov rdi, r8\n    lea rsi, [metadata]\n    mov eax, SYS_fstat\n    syscall\n    test rax, rax\n    js cmp_error\n    mov eax, [metadata + 24]\n    and eax, 0xf000\n    cmp eax, 0x8000\n    jne cmp_error\n    mov rsi, [metadata + 48]\n    cmp rsi, 67108864\n    ja cmp_error\n    test rsi, rsi\n    jz .empty"
+        },
+        {
+          "title": "Pass all six mmap arguments",
+          "explanation": "Request any address in rdi, length in rsi, PROT_READ in rdx, MAP_PRIVATE in r10, the descriptor in r8 and offset zero in r9. The fourth syscall argument is r10, not the C ABI's rcx.",
+          "file": "examples/cmp.asm",
+          "start_line": 71,
+          "end_line": 81,
+          "code": ".map:\n    xor edi, edi\n    mov edx, 1                 ; PROT_READ\n    mov r10d, 2                ; MAP_PRIVATE\n    xor r9d, r9d\n    mov eax, SYS_mmap\n    syscall\n    test rax, rax\n    js cmp_error\n    mov rdx, rsi\n    jmp .close"
+        },
+        {
+          "title": "Keep the mapping after closing its descriptor",
+          "explanation": "An empty file returns a zero address/length pair. Save that pair or the mapping result across close using the stack. Closing a descriptor does not invalidate an existing mmap region.",
+          "file": "examples/cmp.asm",
+          "start_line": 82,
+          "end_line": 96,
+          "code": ".empty:\n    xor eax, eax\n    xor edx, edx\n.close:\n    push rax\n    push rdx\n    mov rdi, r8\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js cmp_error\n    pop rdx\n    pop rax\n    ret\n"
+        },
+        {
+          "title": "Skip empty mappings during cleanup",
+          "explanation": "munmap requires a nonzero length. Skip it for empty files and check it for every real region. This helper preserves the saved comparison status and both address/length pairs.",
+          "file": "examples/cmp.asm",
+          "start_line": 97,
+          "end_line": 106,
+          "code": "unmap_file:\n    test rsi, rsi\n    jz .done\n    mov eax, SYS_munmap\n    syscall\n    test rax, rax\n    js cmp_error\n.done:\n    ret\n"
+        },
+        {
+          "title": "Separate differences from operational errors",
+          "explanation": "Reuse the shared direct diagnostic writer but choose status two. A quiet difference returns one without a diagnostic; malformed input, unsupported files and mapping or cleanup failures must not look like a comparison result.",
+          "file": "examples/cmp.asm",
+          "start_line": 107,
+          "end_line": 111,
+          "code": "cmp_error:\n    lea rsi, [error_text]\n    mov edx, error_len\n    mov r8d, 2\n    jmp report"
+        }
+      ]
+    },
+    {
+      "id": "xargs",
+      "title": "Create, replace and reap a child",
+      "summary": "Run one absolute executable per literal stdin line.",
+      "category": "Processes",
+      "level": "Advanced",
+      "syscalls": [
+        "read(0)",
+        "fork(57)",
+        "open(2)",
+        "dup2(33)",
+        "close(3)",
+        "execve(59)",
+        "wait4(61)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "process lifecycle",
+        "argv and envp",
+        "descriptor inheritance",
+        "wait status"
+      ],
+      "explanation": "fork creates a child with copied memory and inherited descriptors. The child redirects stdin to /dev/null, then execve replaces its image with the requested executable. The parent waits for that exact PID before reusing its line buffer. No shell interprets the argument.",
+      "steps": [
+        "Build a NULL-terminated argv and preserve the inherited envp pointer.",
+        "Collect one literal argument per LF-delimited input record.",
+        "Fork; let the child redirect stdin and execute the absolute path.",
+        "Retry an interrupted wait4, reap the child and stop on any nonzero raw status."
+      ],
+      "build": "make",
+      "run": "printf 'one two\\nthree\\n' | ./build/xargs /bin/echo",
+      "expected": "one two\nthree\n",
+      "limits": "One absolute executable path; no PATH search, shell, quoting, option parser, batching or parallelism. Each line is one argument; an empty line is an empty argument, empty input runs nothing. Maximum 4096 payload bytes; embedded NUL is rejected. Final unterminated lines run too. Child stdin is /dev/null; stdout, stderr, environment and permissions are inherited. Any child failure stops with status 1. Children may run indefinitely or modify files; this is not a sandbox.",
+      "exercise": "Decode normal exits versus signals from wait status, then add a small explicit maximum for concurrent children.",
+      "source": "%include \"common.inc\"\nsection .rodata\nnull_path: db '/dev/null', 0\nsection .bss\nline: resb 4097\ninput: resb 1\nchild_argv: resq 3\nenvironment: resq 1\nchild_status: resd 1\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], '/'\n    jne usage\n    mov [child_argv], rsi\n    lea rax, [r13 + r12*8 + 8]\n    mov [environment], rax\n    lea rax, [line]\n    mov [child_argv + 8], rax\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov al, [input]\n    test al, al\n    jz usage\n    cmp al, 10\n    je .launch\n    cmp r14, 4096\n    jae usage\n    lea rsi, [line]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read\n.launch:\n    call run_child\n    xor r14d, r14d\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    call run_child\n.done:\n    xor eax, eax\n    ret\n\nrun_child:\n    lea rsi, [line]\n    mov byte [rsi + r14], 0\n    mov eax, SYS_fork\n    syscall\n    test rax, rax\n    js fail\n    jz .child\n    mov r15, rax\n.wait:\n    mov rdi, r15\n    lea rsi, [child_status]\n    xor edx, edx\n    xor r10d, r10d\n    mov eax, SYS_wait4\n    syscall\n    cmp rax, -4\n    je .wait\n    test rax, rax\n    js fail\n    cmp dword [child_status], 0\n    jne fail\n    ret\n.child:\n    lea rdi, [null_path]\n    xor esi, esi\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, rax\n    xor esi, esi\n    mov eax, SYS_dup2\n    syscall\n    test rax, rax\n    js fail\n    test rdi, rdi\n    jz .exec\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n.exec:\n    mov rdi, [child_argv]\n    lea rsi, [child_argv]\n    mov rdx, [environment]\n    mov eax, SYS_execve\n    syscall\n    jmp fail\n",
+      "parts": [
+        {
+          "title": "Construct argv and preserve envp",
+          "explanation": "Require an absolute executable path. The child's argv contains that path, the line buffer and a zero-filled NULL slot. envp begins after argc argv pointers plus their NULL terminator on the original stack.",
+          "file": "examples/xargs.asm",
+          "start_line": 11,
+          "end_line": 22,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], '/'\n    jne usage\n    mov [child_argv], rsi\n    lea rax, [r13 + r12*8 + 8]\n    mov [environment], rax\n    lea rax, [line]\n    mov [child_argv + 8], rax\n    xor r14d, r14d"
+        },
+        {
+          "title": "Read one literal argument",
+          "explanation": "Treat every LF-delimited line as one argument, including spaces and shell metacharacters. Reject embedded NUL because execve strings are NUL-terminated. Reserve a separate terminator byte beyond the 4096-byte payload limit.",
+          "file": "examples/xargs.asm",
+          "start_line": 23,
+          "end_line": 41,
+          "code": ".read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov al, [input]\n    test al, al\n    jz usage\n    cmp al, 10\n    je .launch\n    cmp r14, 4096\n    jae usage\n    lea rsi, [line]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read"
+        },
+        {
+          "title": "Handle empty records and final EOF",
+          "explanation": "Each LF launches even an empty payload, then resets the line counter. At EOF launch only a remaining unterminated payload. No input means no child process.",
+          "file": "examples/xargs.asm",
+          "start_line": 42,
+          "end_line": 53,
+          "code": ".launch:\n    call run_child\n    xor r14d, r14d\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    call run_child\n.done:\n    xor eax, eax\n    ret\n"
+        },
+        {
+          "title": "Branch on fork's two returns",
+          "explanation": "Terminate the argument string before forking. A negative result is an error, zero identifies the child, and a positive result is the child's PID in the parent. Keep that PID in r15 for an exact wait.",
+          "file": "examples/xargs.asm",
+          "start_line": 54,
+          "end_line": 62,
+          "code": "run_child:\n    lea rsi, [line]\n    mov byte [rsi + r14], 0\n    mov eax, SYS_fork\n    syscall\n    test rax, rax\n    js fail\n    jz .child\n    mov r15, rax"
+        },
+        {
+          "title": "Reap the specific child before continuing",
+          "explanation": "wait4 receives the saved PID, a status pointer, zero options and no rusage destination. Retry EINTR. Raw status zero means normal exit zero; every other status stops this simplified runner after the child has been reaped.",
+          "file": "examples/xargs.asm",
+          "start_line": 63,
+          "end_line": 76,
+          "code": ".wait:\n    mov rdi, r15\n    lea rsi, [child_status]\n    xor edx, edx\n    xor r10d, r10d\n    mov eax, SYS_wait4\n    syscall\n    cmp rax, -4\n    je .wait\n    test rax, rax\n    js fail\n    cmp dword [child_status], 0\n    jne fail\n    ret"
+        },
+        {
+          "title": "Redirect only the child's stdin",
+          "explanation": "Open /dev/null, duplicate its descriptor onto stdin and close the extra descriptor when needed. The child cannot consume the parent's remaining input records. stdout and stderr stay inherited.",
+          "file": "examples/xargs.asm",
+          "start_line": 77,
+          "end_line": 96,
+          "code": ".child:\n    lea rdi, [null_path]\n    xor esi, esi\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, rax\n    xor esi, esi\n    mov eax, SYS_dup2\n    syscall\n    test rax, rax\n    js fail\n    test rdi, rdi\n    jz .exec\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Replace the child process image",
+          "explanation": "Pass the executable path, constructed argv and inherited environment to execve. Success never returns to these instructions. A return means failure and must terminate the child rather than accidentally entering the parent's loop.",
+          "file": "examples/xargs.asm",
+          "start_line": 97,
+          "end_line": 103,
+          "code": ".exec:\n    mov rdi, [child_argv]\n    lea rsi, [child_argv]\n    mov rdx, [environment]\n    mov eax, SYS_execve\n    syscall\n    jmp fail"
+        }
+      ]
+    },
+    {
+      "id": "dd",
+      "title": "Distinguish blocks from read calls",
+      "summary": "Copy a bounded number of full input blocks with a partial final block.",
+      "category": "Streams",
+      "level": "Intermediate",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "short reads",
+        "block accumulation",
+        "bounded parsing",
+        "EOF"
+      ],
+      "explanation": "A pipe may return fewer bytes than requested without reaching EOF. Fill a 4096-byte block across as many reads as needed before writing it. A final EOF may leave a shorter block, which is still copied exactly. Stop after the requested number of blocks without reading ahead.",
+      "steps": [
+        "Parse a decimal block limit in 0..1024 with the shared bounded parser.",
+        "Accumulate short reads until the buffer is full or EOF arrives.",
+        "Write only the accumulated bytes, decrement the block budget and repeat."
+      ],
+      "build": "make",
+      "run": "printf 'hello\\n' | ./build/dd 1",
+      "expected": "hello\n",
+      "limits": "Syntax: dd BLOCKS. stdin to stdout only, fixed 4096-byte blocks, maximum 1024 blocks (4 MiB). No if=/of= arguments, seek, conversions or statistics. Redirections are performed by your shell and may overwrite files before this program starts.",
+      "exercise": "Add a configurable block size with checked allocation and explain the difference between short read records and full-block input semantics.",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    mov r8d, 1024\n    call parse_uint\n    mov r14, rax\n.block:\n    test r14, r14\n    jz .done\n    xor r15d, r15d\n.fill:\n    xor edi, edi\n    lea rsi, [buffer]\n    add rsi, r15\n    mov edx, 4096\n    sub rdx, r15\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    add r15, rax\n    cmp r15, 4096\n    jb .fill\n.write:\n    lea rsi, [buffer]\n    mov rdx, r15\n    mov edi, 1\n    call write_all\n    dec r14\n    jmp .block\n.eof:\n    test r15, r15\n    jnz .write\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Parse a bounded block budget",
+          "explanation": "Require one decimal count, pass a maximum of 1024 in r8 to parse_uint, and retain the result in r14. Zero is meaningful: it must exit without consuming input.",
+          "file": "examples/dd.asm",
+          "start_line": 5,
+          "end_line": 11,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    mov r8d, 1024\n    call parse_uint\n    mov r14, rax"
+        },
+        {
+          "title": "Reuse overflow-checked decimal parsing",
+          "explanation": "The shared helper rejects empty strings and nondecimal bytes, multiplies the accumulated value by ten with an overflow check, adds the next digit and checks the caller's bound after every step. It returns the value in rax.",
+          "file": "examples/common.inc",
+          "start_line": 116,
+          "end_line": 135,
+          "code": "parse_uint:\n    cmp byte [rsi], 0\n    je usage\n    xor eax, eax\n.digit:\n    movzx edx, byte [rsi]\n    sub edx, '0'\n    cmp edx, 9\n    ja usage\n    imul rax, rax, 10\n    jo usage\n    add rax, rdx\n    jc usage\n    cmp rax, r8\n    ja usage\n    inc rsi\n    cmp byte [rsi], 0\n    jne .digit\n    ret\n"
+        },
+        {
+          "title": "Begin a fresh block",
+          "explanation": "Check the remaining budget before reading anything. Reset r15 to zero only when beginning another block; short reads will accumulate into this same counter.",
+          "file": "examples/dd.asm",
+          "start_line": 12,
+          "end_line": 15,
+          "code": ".block:\n    test r14, r14\n    jz .done\n    xor r15d, r15d"
+        },
+        {
+          "title": "Fill the unused buffer suffix",
+          "explanation": "Read into buffer plus r15 and request 4096 minus r15 bytes. A positive short read advances the count and loops. EOF is distinct: it may leave a partial block that still needs output.",
+          "file": "examples/dd.asm",
+          "start_line": 16,
+          "end_line": 28,
+          "code": ".fill:\n    xor edi, edi\n    lea rsi, [buffer]\n    add rsi, r15\n    mov edx, 4096\n    sub rdx, r15\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    add r15, rax\n    cmp r15, 4096\n    jb .fill"
+        },
+        {
+          "title": "Write full or final partial blocks",
+          "explanation": "Write exactly r15 bytes, spend one block of the budget and start again. EOF with zero accumulated bytes exits without writing. Stopping at the budget never reads ahead into another block.",
+          "file": "examples/dd.asm",
+          "start_line": 29,
+          "end_line": 41,
+          "code": ".write:\n    lea rsi, [buffer]\n    mov rdx, r15\n    mov edi, 1\n    call write_all\n    dec r14\n    jmp .block\n.eof:\n    test r15, r15\n    jnz .write\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "truncate",
+      "title": "Change a file's logical extent",
+      "summary": "Shrink or extend a real file using ftruncate.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "open(2)",
+        "ftruncate(77)",
+        "close(3)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "logical size",
+        "sparse files",
+        "descriptors",
+        "destructive side effects"
+      ],
+      "explanation": "Parse the new length before opening anything. Open without O_TRUNC so a bad size cannot accidentally empty an existing file, then apply ftruncate to the descriptor. Extending exposes zero-filled bytes; shrinking permanently discards bytes beyond the new end.",
+      "steps": [
+        "Validate a decimal byte length in 0..1073741824.",
+        "Open or create the path with owner read/write permissions for new files.",
+        "Resize through the descriptor, check the result and close it."
+      ],
+      "build": "make",
+      "run": "./build/truncate 16 build/extent-demo.bin\n./build/stat build/extent-demo.bin",
+      "expected": "16\n",
+      "limits": "Syntax: truncate BYTES PATH, up to 1 GiB logical size. Creates missing files, follows symlinks, preserves existing permission bits and REALLY discards data when shrinking. Use disposable regular files only. New mode 0600 is subject to umask; physical allocation and durability are not guaranteed. No GNU flags or suffixes.",
+      "exercise": "Compare st_size with st_blocks before and after extension; explain why a larger logical file need not occupy that much storage.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rsi, [r13 + 8]\n    mov r8d, 1073741824         ; cap the logical length at one GiB\n    call parse_uint\n    mov r15, rax\n.open:\n    mov rdi, [r13 + 16]\n    mov esi, 2113              ; O_WRONLY | O_CREAT | O_NONBLOCK, not O_TRUNC\n    mov edx, 0o600\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n.resize:\n    mov rdi, r14\n    mov rsi, r15\n    mov eax, SYS_ftruncate\n    syscall\n    test rax, rax\n    js fail\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Validate before opening the destination",
+          "explanation": "Accept length and path, cap the logical length at one GiB, and parse before any filesystem change. Keep the validated length in r15 while open returns the descriptor.",
+          "file": "examples/truncate.asm",
+          "start_line": 3,
+          "end_line": 9,
+          "code": "main:\n    cmp r12, 3\n    jne usage\n    mov rsi, [r13 + 8]\n    mov r8d, 1073741824         ; cap the logical length at one GiB\n    call parse_uint\n    mov r15, rax"
+        },
+        {
+          "title": "Reject invalid and excessive lengths",
+          "explanation": "The shared parser requires at least one decimal digit, checks multiplication and addition, and compares each accumulated value with the bound in r8. A malformed length exits before a file can be created or resized.",
+          "file": "examples/common.inc",
+          "start_line": 116,
+          "end_line": 135,
+          "code": "parse_uint:\n    cmp byte [rsi], 0\n    je usage\n    xor eax, eax\n.digit:\n    movzx edx, byte [rsi]\n    sub edx, '0'\n    cmp edx, 9\n    ja usage\n    imul rax, rax, 10\n    jo usage\n    add rax, rdx\n    jc usage\n    cmp rax, r8\n    ja usage\n    inc rsi\n    cmp byte [rsi], 0\n    jne .digit\n    ret\n"
+        },
+        {
+          "title": "Avoid truncating as a side effect of open",
+          "explanation": "Use O_WRONLY and O_CREAT but not O_TRUNC. O_NONBLOCK avoids waiting for a reader on an unsupported FIFO path. New files request owner read/write permissions, further restricted by umask.",
+          "file": "examples/truncate.asm",
+          "start_line": 10,
+          "end_line": 18,
+          "code": ".open:\n    mov rdi, [r13 + 16]\n    mov esi, 2113              ; O_WRONLY | O_CREAT | O_NONBLOCK, not O_TRUNC\n    mov edx, 0o600\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax"
+        },
+        {
+          "title": "Resize through the descriptor",
+          "explanation": "Pass the open descriptor and validated byte length to ftruncate. Shrinking destroys data beyond EOF; extending creates zero-readable bytes without promising physical allocation.",
+          "file": "examples/truncate.asm",
+          "start_line": 19,
+          "end_line": 25,
+          "code": ".resize:\n    mov rdi, r14\n    mov rsi, r15\n    mov eax, SYS_ftruncate\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Check close before returning",
+          "explanation": "Close the descriptor and check its result. Only then return zero. The command prints nothing on success, so inspect the result with the separate stat lesson.",
+          "file": "examples/truncate.asm",
+          "start_line": 26,
+          "end_line": 33,
+          "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "mkfifo",
+      "title": "Create a filesystem rendezvous",
+      "summary": "Create a named pipe for communication between processes.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "mknod(133)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "FIFOs",
+        "file type bits",
+        "IPC",
+        "blocking opens"
+      ],
+      "explanation": "A FIFO is a named pipe, not an ordinary file containing saved bytes. mknod combines the FIFO file-type bits with owner read/write permission bits. Creation itself does not start a reader or writer; opening the FIFO later may block until its counterpart appears.",
+      "steps": [
+        "Pass one new path and combine S_IFIFO with mode 0600.",
+        "Use device number zero, check the creation result and return.",
+        "Let two ordinary programs open opposite ends and exchange a byte stream."
+      ],
+      "build": "make",
+      "run": "./build/mkfifo build/channel-demo\n./build/cat build/channel-demo &\nreader=$!\nprintf 'hello fifo\\n' > build/channel-demo\nwait \"$reader\"\n./build/rm build/channel-demo",
+      "expected": "hello fifo\n",
+      "limits": "Creates exactly one new FIFO with mode 0600 subject to umask; existing paths fail. No recursive parents, mode flags or actual I/O in mkfifo itself. Run the recipe in a disposable Linux shell: a missing reader or writer can leave the other blocked, and the FIFO path persists until removed.",
+      "exercise": "Use a nonblocking reader and inspect EAGAIN versus EOF when writers connect and disconnect.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 0o010600          ; S_IFIFO | owner read/write\n    xor edx, edx               ; device number unused for a FIFO\n.create:\n    mov eax, SYS_mknod\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Combine file-type and permission bits",
+          "explanation": "Require one path. Octal 010000 selects a FIFO and 0600 requests owner read/write permissions. Device number zero is unused for this file type; no ordinary file contents are created.",
+          "file": "examples/mkfifo.asm",
+          "start_line": 3,
+          "end_line": 8,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 0o010600          ; S_IFIFO | owner read/write\n    xor edx, edx               ; device number unused for a FIFO"
+        },
+        {
+          "title": "Create a named communication endpoint",
+          "explanation": "mknod creates the FIFO or returns a negative errno, such as an existing path. Creation does not wait for a peer; later blocking opens by readers and writers are the rendezvous.",
+          "file": "examples/mkfifo.asm",
+          "start_line": 9,
+          "end_line": 15,
+          "code": ".create:\n    mov eax, SYS_mknod\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
     }
   ],
-  "runtime": "; Linux x86-64, NASM Intel syntax. Shared by every standalone executable.\n; syscall: rax = number; rdi,rsi,rdx,r10,r8,r9 = arguments.\n; Result: rax, negative on failure. syscall destroys rcx and r11.\ndefault rel\nglobal _start\n\nSYS_read       equ 0\nSYS_write      equ 1\nSYS_open       equ 2\nSYS_close      equ 3\nSYS_stat       equ 4\nSYS_nanosleep  equ 35\nSYS_exit       equ 60\nSYS_uname      equ 63\nSYS_getcwd     equ 79\nSYS_rename     equ 82\nSYS_mkdir      equ 83\nSYS_rmdir      equ 84\nSYS_link       equ 86\nSYS_unlink     equ 87\nSYS_readlink   equ 89\nSYS_chmod      equ 90\nSYS_sysinfo    equ 99\nSYS_getuid     equ 102\nSYS_time       equ 201\nSYS_getdents64 equ 217\n\nsection .rodata\nnewline: db 10\nspace: db ' '\nerror_text: db 'assembly: operation failed', 10\nerror_len equ $ - error_text\nusage_text: db 'assembly: invalid arguments', 10\nusage_len equ $ - usage_text\n\n; Page-align the zero-fill segment for Linux loaders and amd64 emulators.\nsection .bss align=4096\nnumber_buffer: resb 32\n\nsection .text\n_start:\n    mov r12, [rsp]               ; argc\n    lea r13, [rsp + 8]           ; argv; envp follows its NULL terminator\n    call main\n    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n\n; rdi=fd, rsi=bytes, rdx=length. Handles short writes and EINTR.\n; Destroys rax,rcx,r11,rsi,rdx. Returns only on success.\nwrite_all:\n    test rdx, rdx\n    jz .done\n.again:\n    mov eax, SYS_write\n    syscall\n    cmp rax, -4\n    je .again\n    test rax, rax\n    jle fail\n    add rsi, rax\n    sub rdx, rax\n    jnz .again\n.done:\n    ret\n\n; Same registers as read(2); retries interrupted reads, returns count or errno.\nread_retry:\n    mov eax, SYS_read\n    syscall\n    cmp rax, -4\n    je read_retry\n    ret\n\n; rsi=NUL-terminated string -> rdx=length. Preserves rsi.\nstrlen:\n    xor edx, edx\n.next:\n    cmp byte [rsi + rdx], 0\n    je .done\n    inc rdx\n    jmp .next\n.done:\n    ret\n\n; rax=unsigned integer -> write decimal + newline to stdout.\nprint_uint:\n    lea rsi, [number_buffer + 31]\n    mov byte [rsi], 10\n    mov r8d, 10\n    mov edx, 1\n.digit:\n    xor edx, edx\n    div r8\n    add dl, '0'\n    dec rsi\n    mov [rsi], dl\n    test rax, rax\n    jnz .digit\n    lea rdx, [number_buffer + 32]\n    sub rdx, rsi\n    mov edi, 1\n    jmp write_all\n\n; Fatal helpers use a direct write to avoid recursively failing write_all.\nfail:\n    lea rsi, [error_text]\n    mov edx, error_len\n    mov r8d, 1\n    jmp report\nusage:\n    lea rsi, [usage_text]\n    mov edx, usage_len\n    mov r8d, 2\nreport:\n    mov edi, 2\n    mov eax, SYS_write\n    syscall\n    mov rdi, r8\n    mov eax, SYS_exit\n    syscall\n",
-  "foundations": "FROM SHELL TO KERNEL\n\nA shell splits your command into arguments, expands quotes and pipes, then starts an executable.\nThe kernel loads this ELF executable and enters _start. There is no C runtime and no main(argc, argv).\nOur shared _start reads argc from [rsp] and argv from rsp+8, then calls the lesson's main label.\nr12 stores argc; r13 points to argv. Each pointer is eight bytes. A NULL pointer ends argv.\nThe environment pointer array follows that NULL.\n\nREGISTERS AND MEMORY\n\nrax selects the syscall. Arguments go in rdi, rsi, rdx, r10, r8, r9, in that order.\nThe syscall instruction destroys rcx and r11. Linux returns a result in rax or a negative errno.\nThese are Linux x86-64 numbers, NOT macOS numbers or the 32-bit int 0x80 interface.\nWriting eax zeroes the upper half of rax. lea computes an address; mov can read the bytes there.\n.rodata holds constants, .bss reserves zero-filled storage, and .text contains instructions.\ndefault rel enables position-relative addressing for ordinary labels.\n\nOUR CALLING CONVENTION\n\nThese tiny programs share a private convention, not a callable System V C ABI:\nmain returns its exit status in rax. _start passes it to exit(60).\nwrite_all retries EINTR and short writes, advancing rsi and reducing rdx.\nIt preserves rdi and the other general registers except rax, rcx and r11.\nread_retry returns a count or negative errno; every caller checks it.\nstrlen scans a NUL-terminated string in rsi and returns its byte length in rdx.\nprint_uint converts an unsigned integer by repeated division by ten.\nfail writes a diagnostic to stderr and exits 1; usage exits 2.\ngrep uses 1 for no match; its read/write errors also use 1 in this simplified version.\nIf you call C libraries later, learn the System V register-preservation and stack-alignment rules first.\n\nBYTES, STREAMS AND ERRORS\n\nFile descriptors 0, 1 and 2 mean stdin, stdout and stderr. read returning 0 means EOF, not failure.\nOne read is not necessarily a whole file or line; one write may write fewer bytes than requested.\nText here is bytes: no Unicode character counting, locale, regex engine or GNU option parser.\nPaths are literal arguments; a leading '-' is not treated as an option.\nThe examples use bounded buffers and report unsupported input instead of silently truncating.\nSIGPIPE normally terminates a writer when the reader of a pipe exits.\n\nASSEMBLE, LINK, OBSERVE\n\nnasm -f elf64 converts Intel-syntax source into an ELF object. ld produces a Linux executable.\nmake build/echo supplies the include path for common.inc and marks the stack non-executable.\nreadelf -h build/echo shows the ELF header. objdump -d -Mintel build/echo shows machine instructions.\nstrace ./build/echo hello reveals actual kernel calls. gdb ./build/echo lets you break at _start,\nsingle-step with si, inspect registers with info registers, and examine argv with x/s.\nDo not install these learning binaries as replacements for your system commands.\n\nLOCAL LAB BOUNDARY\n\nRead source first. Build on Linux x86-64 with NASM, GNU binutils and make.\nmacOS uses a different binary format and syscall ABI, even on Intel hardware.\nOn Apple Silicon, use an x86-64 Linux VM/container with emulation; see README for Docker instructions.\nResh runs the configured local shell as your current OS user. It is NOT a sandbox, VM or Linux emulator.\nThe browser only prepares commands for review. Starting a terminal and sending a command are separate actions.\nFilesystem lessons really create, rename or delete files. Use the build directory or a disposable lab.\n",
+  "runtime": "; Linux x86-64, NASM Intel syntax. Shared by every standalone executable.\n; syscall: rax = number; rdi,rsi,rdx,r10,r8,r9 = arguments.\n; Result: rax, negative on failure. syscall destroys rcx and r11.\ndefault rel\nglobal _start\n\nSYS_read       equ 0\nSYS_write      equ 1\nSYS_open       equ 2\nSYS_close      equ 3\nSYS_stat       equ 4\nSYS_fstat      equ 5\nSYS_mmap       equ 9\nSYS_munmap     equ 11\nSYS_dup2       equ 33\nSYS_nanosleep  equ 35\nSYS_fork       equ 57\nSYS_execve     equ 59\nSYS_exit       equ 60\nSYS_wait4      equ 61\nSYS_uname      equ 63\nSYS_ftruncate  equ 77\nSYS_getcwd     equ 79\nSYS_rename     equ 82\nSYS_mkdir      equ 83\nSYS_rmdir      equ 84\nSYS_link       equ 86\nSYS_unlink     equ 87\nSYS_readlink   equ 89\nSYS_chmod      equ 90\nSYS_sysinfo    equ 99\nSYS_getuid     equ 102\nSYS_mknod      equ 133\nSYS_time       equ 201\nSYS_getdents64 equ 217\n\nsection .rodata\nnewline: db 10\nspace: db ' '\nerror_text: db 'assembly: operation failed', 10\nerror_len equ $ - error_text\nusage_text: db 'assembly: invalid arguments', 10\nusage_len equ $ - usage_text\n\n; Page-align the zero-fill segment for Linux loaders and amd64 emulators.\nsection .bss align=4096\nnumber_buffer: resb 32\n\nsection .text\n_start:\n    mov r12, [rsp]               ; argc\n    lea r13, [rsp + 8]           ; argv; envp follows its NULL terminator\n    call main\n    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n\n; rdi=fd, rsi=bytes, rdx=length. Handles short writes and EINTR.\n; Destroys rax,rcx,r11,rsi,rdx. Returns only on success.\nwrite_all:\n    test rdx, rdx\n    jz .done\n.again:\n    mov eax, SYS_write\n    syscall\n    cmp rax, -4\n    je .again\n    test rax, rax\n    jle fail\n    add rsi, rax\n    sub rdx, rax\n    jnz .again\n.done:\n    ret\n\n; Same registers as read(2); retries interrupted reads, returns count or errno.\nread_retry:\n    mov eax, SYS_read\n    syscall\n    cmp rax, -4\n    je read_retry\n    ret\n\n; rsi=NUL-terminated string -> rdx=length. Preserves rsi.\nstrlen:\n    xor edx, edx\n.next:\n    cmp byte [rsi + rdx], 0\n    je .done\n    inc rdx\n    jmp .next\n.done:\n    ret\n\n; rax=unsigned integer -> write decimal + newline to stdout.\nprint_uint:\n    lea rsi, [number_buffer + 31]\n    mov byte [rsi], 10\n    mov r8d, 10\n    mov edx, 1\n.digit:\n    xor edx, edx\n    div r8\n    add dl, '0'\n    dec rsi\n    mov [rsi], dl\n    test rax, rax\n    jnz .digit\n    lea rdx, [number_buffer + 32]\n    sub rdx, rsi\n    mov edi, 1\n    jmp write_all\n\n; rsi=nonempty decimal string, r8=bound (0..2^63-1) -> rax=value.\n; Destroys rdx,rsi and flags. Invalid/overflowing input exits through usage.\nparse_uint:\n    cmp byte [rsi], 0\n    je usage\n    xor eax, eax\n.digit:\n    movzx edx, byte [rsi]\n    sub edx, '0'\n    cmp edx, 9\n    ja usage\n    imul rax, rax, 10\n    jo usage\n    add rax, rdx\n    jc usage\n    cmp rax, r8\n    ja usage\n    inc rsi\n    cmp byte [rsi], 0\n    jne .digit\n    ret\n\n; Fatal helpers use a direct write to avoid recursively failing write_all.\nfail:\n    lea rsi, [error_text]\n    mov edx, error_len\n    mov r8d, 1\n    jmp report\nusage:\n    lea rsi, [usage_text]\n    mov edx, usage_len\n    mov r8d, 2\nreport:\n    mov edi, 2\n    mov eax, SYS_write\n    syscall\n    mov rdi, r8\n    mov eax, SYS_exit\n    syscall\n",
+  "foundations": "FROM SHELL TO KERNEL\n\nA shell splits your command into arguments, expands quotes and pipes, then starts an executable.\nThe kernel loads this ELF executable and enters _start. There is no C runtime and no main(argc, argv).\nOur shared _start reads argc from [rsp] and argv from rsp+8, then calls the lesson's main label.\nr12 stores argc; r13 points to argv. Each pointer is eight bytes. A NULL pointer ends argv.\nThe environment pointer array follows that NULL.\n\nREGISTERS AND MEMORY\n\nrax selects the syscall. Arguments go in rdi, rsi, rdx, r10, r8, r9, in that order.\nThe syscall instruction destroys rcx and r11. Linux returns a result in rax or a negative errno.\nThese are Linux x86-64 numbers, NOT macOS numbers or the 32-bit int 0x80 interface.\nWriting eax zeroes the upper half of rax. lea computes an address; mov can read the bytes there.\n.rodata holds constants, .bss reserves zero-filled storage, and .text contains instructions.\ndefault rel enables position-relative addressing for ordinary labels.\n\nOUR CALLING CONVENTION\n\nThese tiny programs share a private convention, not a callable System V C ABI:\nmain returns its exit status in rax. _start passes it to exit(60).\nwrite_all retries EINTR and short writes, advancing rsi and reducing rdx.\nIt preserves rdi and the other general registers except rax, rcx and r11.\nread_retry returns a count or negative errno; every caller checks it.\nstrlen scans a NUL-terminated string in rsi and returns its byte length in rdx.\nprint_uint converts an unsigned integer by repeated division by ten.\nparse_uint accepts a nonempty unsigned decimal string in rsi and a bound in r8 (at most 2^63-1).\nIt returns rax, advances rsi, destroys rdx and flags, and rejects invalid digits, overflow and excess.\nfail writes a diagnostic to stderr and exits 1; usage exits 2.\ngrep uses 1 for no match; its read/write errors also use 1 in this simplified version.\nIf you call C libraries later, learn the System V register-preservation and stack-alignment rules first.\n\nBYTES, STREAMS AND ERRORS\n\nFile descriptors 0, 1 and 2 mean stdin, stdout and stderr. read returning 0 means EOF, not failure.\nOne read is not necessarily a whole file or line; one write may write fewer bytes than requested.\nText here is bytes: no Unicode character counting, locale, regex engine or GNU option parser.\nPaths are literal arguments; a leading '-' is not treated as an option.\nThe examples use bounded buffers and report unsupported input instead of silently truncating.\nSIGPIPE normally terminates a writer when the reader of a pipe exits.\n\nPROCESSES, MAPPINGS AND BINARY STRUCTURES\n\nfork returns twice: zero in the child, the child PID in the parent, or a negative errno.\nexecve replaces the child process image; it returns only if execution failed.\nwait4 reaps that specific child. Its raw status is not simply the child's numeric exit code.\nxargs redirects child stdin to /dev/null so children cannot consume the parent's input records.\nIt passes literal arguments, not shell code. Children still inherit your environment and permissions.\nmmap exposes file bytes as readable memory; MAP_PRIVATE does not make an immutable snapshot.\nNever truncate or modify files being compared: accessing a truncated mapping can raise SIGBUS.\nELF headers and stat structures here use exact Linux x86-64 offsets; validate formats before decoding.\nNamed pipes transfer streams between processes and may block until both sides open the FIFO.\ntruncate changes logical file length and can destroy data; extending a file does not guarantee allocated blocks.\n\nASSEMBLE, LINK, OBSERVE\n\nnasm -f elf64 converts Intel-syntax source into an ELF object. ld produces a Linux executable.\nmake build/echo supplies the include path for common.inc and marks the stack non-executable.\nreadelf -h build/echo shows the ELF header. objdump -d -Mintel build/echo shows machine instructions.\nstrace ./build/echo hello reveals actual kernel calls. gdb ./build/echo lets you break at _start,\nsingle-step with si, inspect registers with info registers, and examine argv with x/s.\nDo not install these learning binaries as replacements for your system commands.\n\nLOCAL LAB BOUNDARY\n\nRead source first. Build on Linux x86-64 with NASM, GNU binutils and make.\nmacOS uses a different binary format and syscall ABI, even on Intel hardware.\nOn Apple Silicon, use an x86-64 Linux VM/container with emulation; see README for Docker instructions.\nResh runs the configured local shell as your current OS user. It is NOT a sandbox, VM or Linux emulator.\nThe browser only prepares commands for review. Starting a terminal and sending a command are separate actions.\nFilesystem lessons really create, rename or delete files. Use the build directory or a disposable lab.\n",
   "host_os": "static website",
   "host_arch": "not applicable",
   "native_linux_abi": false,

@@ -1,4 +1,4 @@
-COMMANDS := echo cat pwd ls grep head tail wc yes true false clear env uname hostname id sleep touch mkdir rmdir rm cp mv tee printenv arch date uptime readlink link chmod stat rev tr cut expand fold basename dirname seq
+COMMANDS := echo cat pwd ls grep head tail wc yes true false clear env uname hostname id sleep touch mkdir rmdir rm cp mv tee printenv arch date uptime readlink link chmod stat rev tr cut expand fold basename dirname seq sort uniq hexdump strings readelf cmp xargs dd truncate mkfifo
 BINARIES := $(addprefix build/,$(COMMANDS))
 
 .PHONY: all test clean

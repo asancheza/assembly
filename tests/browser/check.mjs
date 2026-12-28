@@ -49,7 +49,7 @@ test("catalog navigation, source, recipes, progress, keyboard and mobile layout"
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(host.url);
     await page.locator("#commands a").last().waitFor();
-    assert.equal(await page.locator("#commands a").count(), 40);
+    assert.equal(await page.locator("#commands a").count(), 50);
     const darkCode = await page.locator(".code-card").evaluate((node) => getComputedStyle(node).backgroundColor);
     await page.getByRole("button", { name: "Switch to light theme" }).click();
     assert.notEqual(await page.locator(".code-card").evaluate((node) => getComputedStyle(node).backgroundColor), darkCode);
@@ -79,7 +79,15 @@ test("catalog navigation, source, recipes, progress, keyboard and mobile layout"
     await page.locator("#search").fill("");
     await page.locator("#category").selectOption("System");
     assert.equal(await page.locator("#commands a").count(), 8);
+    await page.locator("#category").selectOption("Binary");
+    assert.equal(await page.locator("#commands a").count(), 4);
+    await page.locator('#commands a[href="#cmp"]').click();
+    await page.waitForFunction(() => document.querySelector("#lesson-command").textContent === "cmp");
+    assert.equal(await page.locator("#level").textContent(), "Advanced");
+    assert.match(await page.locator(".explanation").textContent(), /MAP_PRIVATE/);
     await page.locator("#category").selectOption("");
+    await page.locator('#commands a[href="#ls"]').click();
+    await page.waitForFunction(() => document.querySelector("#lesson-command").textContent === "ls");
     await page.locator("#tab-source").click();
     assert.match(await page.locator("#panel code").textContent(), /SYS_getdents64/);
     await page.getByRole("button", { name: "common.inc / shared runtime", exact: true }).click();
@@ -150,7 +158,7 @@ async function pagesServer() {
   return { url: `http://127.0.0.1:${server.address().port}/assembly/`, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-test("Pages home links to a subpath-safe, read-only catalog with forty guided lessons", { timeout: 60000 }, async () => {
+test("Pages home links to a subpath-safe, read-only catalog with fifty guided lessons", { timeout: 60000 }, async () => {
   const host = await pagesServer();
   const browser = await chromium.launch({ headless: true });
   try {
@@ -185,7 +193,7 @@ test("Pages home links to a subpath-safe, read-only catalog with forty guided le
     await page.getByRole("button", { name: "Switch to dark theme" }).click();
     await page.getByRole("link", { name: "Explore the catalog", exact: false }).click();
     await page.locator("#commands a").last().waitFor();
-    assert.equal(await page.locator("#commands a").count(), 40);
+    assert.equal(await page.locator("#commands a").count(), 50);
     assert.match(await page.locator("#platform").textContent(), /HOSTED CATALOG \/ READ-ONLY/);
     const data = await (await page.request.get(new URL("catalog/catalog.json", host.url).href)).json();
     assert.equal(data.static_site, true);

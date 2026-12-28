@@ -99,6 +99,17 @@ class Tui(unittest.TestCase):
         self.send(b"q")
         self.finish()
 
+    def test_advanced_process_lesson_is_searchable_and_guided(self):
+        self.start()
+        self.send(b"/fork\r")
+        self.until(b"execve(59)")
+        self.send(b"\t")
+        # A resize requests a full frame instead of matching cursor-delta bytes.
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", 46, 161, 0, 0))
+        self.until(b"examples/xargs.asm")
+        self.send(b"q")
+        self.finish()
+
     def test_resh_local_shell_and_return(self):
         self.start(terminal=True)
         self.send(b"t")

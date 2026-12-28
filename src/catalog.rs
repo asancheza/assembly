@@ -28,6 +28,8 @@ It preserves rdi and the other general registers except rax, rcx and r11.
 read_retry returns a count or negative errno; every caller checks it.
 strlen scans a NUL-terminated string in rsi and returns its byte length in rdx.
 print_uint converts an unsigned integer by repeated division by ten.
+parse_uint accepts a nonempty unsigned decimal string in rsi and a bound in r8 (at most 2^63-1).
+It returns rax, advances rsi, destroys rdx and flags, and rejects invalid digits, overflow and excess.
 fail writes a diagnostic to stderr and exits 1; usage exits 2.
 grep uses 1 for no match; its read/write errors also use 1 in this simplified version.
 If you call C libraries later, learn the System V register-preservation and stack-alignment rules first.
@@ -40,6 +42,19 @@ Text here is bytes: no Unicode character counting, locale, regex engine or GNU o
 Paths are literal arguments; a leading '-' is not treated as an option.
 The examples use bounded buffers and report unsupported input instead of silently truncating.
 SIGPIPE normally terminates a writer when the reader of a pipe exits.
+
+PROCESSES, MAPPINGS AND BINARY STRUCTURES
+
+fork returns twice: zero in the child, the child PID in the parent, or a negative errno.
+execve replaces the child process image; it returns only if execution failed.
+wait4 reaps that specific child. Its raw status is not simply the child's numeric exit code.
+xargs redirects child stdin to /dev/null so children cannot consume the parent's input records.
+It passes literal arguments, not shell code. Children still inherit your environment and permissions.
+mmap exposes file bytes as readable memory; MAP_PRIVATE does not make an immutable snapshot.
+Never truncate or modify files being compared: accessing a truncated mapping can raise SIGBUS.
+ELF headers and stat structures here use exact Linux x86-64 offsets; validate formats before decoding.
+Named pipes transfer streams between processes and may block until both sides open the FIFO.
+truncate changes logical file length and can destroy data; extending a file does not guarantee allocated blocks.
 
 ASSEMBLE, LINK, OBSERVE
 
@@ -893,6 +908,261 @@ pub static LESSONS: &[Lesson] = &[
         "One integer 0..1000, no start/step arguments, fractions, formatting or flags.",
         "Support an explicit start and positive step while checking addition overflow."
     ),
+    lesson!(
+        "sort",
+        "Order records without copying their payloads",
+        "Sort bounded lines through pointer-and-length tables.",
+        "Streams",
+        "Advanced",
+        ["read(0)", "write(1)", "exit(60)"],
+        [
+            "pointer tables",
+            "unsigned comparison",
+            "stable sorting",
+            "algorithmic complexity"
+        ],
+        "Keep input bytes in one arena and build parallel tables of line addresses and lengths. Compare bytes as unsigned values; when prefixes match, the shorter line comes first. Bubble sort swaps only table entries, leaving the payload untouched. Equal lines keep their order.",
+        [
+            "Read at most 64 KiB, using one extra byte to detect oversized input.",
+            "Split LF-delimited records into at most 256 pointer/length pairs.",
+            "Compare adjacent records and swap the two pairs when out of order.",
+            "Write each sorted payload followed by LF."
+        ],
+        "printf 'pear\\napple\\npear\\n' | ./build/sort",
+        "apple\npear\npear\n",
+        "stdin only, at most 65536 input bytes including LF and 256 lines. Unsigned byte order, not locale or numeric order. A final unterminated line gains LF. Quadratic bubble sort is intentional for small inputs; no flags.",
+        "Replace bubble sort with insertion sort or merge sort and measure comparisons on already sorted and reverse-sorted input."
+    ),
+    lesson!(
+        "uniq",
+        "Remember exactly one previous record",
+        "Suppress adjacent duplicate lines with bounded byte comparisons.",
+        "Streams",
+        "Intermediate",
+        ["read(0)", "write(1)", "exit(60)"],
+        [
+            "record equality",
+            "state machines",
+            "rep movsb",
+            "direction flag"
+        ],
+        "uniq is not a global set: a repeated line is removed only when it immediately follows the same payload. Compare lengths before bytes, then retain the emitted payload in a second buffer. A separate presence flag distinguishes an empty previous line from having no previous line.",
+        [
+            "Collect one LF-delimited payload of at most 8192 bytes.",
+            "Compare its length and bytes with the previous emitted line.",
+            "Emit a changed line and copy it using cld followed by rep movsb.",
+            "Process a final unterminated payload and normalize output records with LF."
+        ],
+        "printf 'a\\na\\nb\\na\\n' | ./build/uniq",
+        "a\nb\na\n",
+        "Adjacent exact byte matches only; stdin, no flags or counts. At most 8192 payload bytes per line; NUL bytes are supported. Output lines always end in LF, including an unterminated final input line.",
+        "Add a bounded duplicate counter and a count-prefix mode without accidentally merging nonadjacent lines."
+    ),
+    lesson!(
+        "hexdump",
+        "Render bytes as hexadecimal nibbles",
+        "Inspect binary stdin in sixteen-byte rows.",
+        "Binary",
+        "Intermediate",
+        ["read(0)", "write(1)", "exit(60)"],
+        [
+            "nibbles",
+            "lookup tables",
+            "buffered output",
+            "binary representation"
+        ],
+        "A byte contains two four-bit nibbles. Shift right by four for the high nibble and mask with fifteen for the low nibble; each indexes a hexadecimal digit table. Keep row state across read boundaries and replace the final separator with LF.",
+        [
+            "Read binary chunks while retaining a partially filled output row.",
+            "Convert each byte to two lowercase digits and a separator.",
+            "Flush sixteen-byte rows and terminate a final partial row without padding."
+        ],
+        "printf 'ABC\\n' | ./build/hexdump",
+        "41 42 43 0a\n",
+        "stdin only; sixteen input bytes per row, lowercase two-digit hex separated by spaces. No offsets, ASCII column, duplicate-row suppression, format strings or flags.",
+        "Add an offset column and printable-ASCII gutter while handling partial final rows."
+    ),
+    lesson!(
+        "strings",
+        "Recognize runs inside binary data",
+        "Extract printable ASCII sequences without buffering whole strings.",
+        "Binary",
+        "Intermediate",
+        ["read(0)", "write(1)", "exit(60)"],
+        [
+            "finite-state machines",
+            "stream boundaries",
+            "saturating counters"
+        ],
+        "Delay output until four consecutive bytes fall in ASCII 32 through 126. Buffer only that four-byte prefix; once the threshold is reached, stream later bytes immediately. Saturate the counter at four so arbitrarily long runs cannot overflow it.",
+        [
+            "Classify each byte while preserving run state across reads.",
+            "Hold the first four printable bytes, then release the prefix together.",
+            "Stream the remainder and emit LF when the run ends or EOF arrives."
+        ],
+        "printf 'abc\\000hello world\\000done' | ./build/strings",
+        "hello world\ndone\n",
+        "stdin only, minimum length four, printable ASCII bytes 32..126. Scans all bytes rather than executable sections; no Unicode, offsets, configurable minimum or flags.",
+        "Record each run's starting byte offset without losing runs that cross a read boundary."
+    ),
+    lesson!(
+        "readelf",
+        "Decode an executable header",
+        "Validate and inspect fixed fields of a Linux x86-64 ELF64 header.",
+        "Binary",
+        "Advanced",
+        ["open(2)", "read(0)", "close(3)", "write(1)", "exit(60)"],
+        [
+            "ELF64",
+            "endianness",
+            "structure offsets",
+            "format validation"
+        ],
+        "Read exactly the first 64 bytes, retrying short reads. Validate magic, class, byte order, versions, machine and header size before interpreting offsets. Load the raw type, entry address and program-header count with widths matching their ELF64 fields.",
+        [
+            "Open one path and accumulate a complete 64-byte header.",
+            "Reject unsupported or truncated headers before decoding fields.",
+            "Read e_type at 16, e_entry at 24 and e_phnum at 56.",
+            "Print labeled unsigned decimal values, not disassembly."
+        ],
+        "./build/readelf ./build/echo",
+        "Type: 2\nEntry: <decimal _start address>\nProgram headers: <raw header count>\n",
+        "ELF64 little-endian EM_X86_64 only. Decodes the header, not the full file's validity, segments, sections or instructions. Entry address and count vary by build; angle-bracket fields above are explanatory placeholders. Does not resolve extended program-header numbering. Unsupported/truncated headers exit 2.",
+        "Validate each program-header offset against file size before adding segment inspection."
+    ),
+    lesson!(
+        "cmp",
+        "Compare files through virtual memory",
+        "Use read-only private mappings for a quiet byte comparison.",
+        "Binary",
+        "Advanced",
+        [
+            "open(2)",
+            "fstat(5)",
+            "mmap(9)",
+            "close(3)",
+            "munmap(11)",
+            "exit(60)"
+        ],
+        [
+            "virtual memory",
+            "six-argument syscalls",
+            "mapping lifetime",
+            "file metadata"
+        ],
+        "Open and fstat each file, reject unsupported types and sizes, then map nonempty files with PROT_READ and MAP_PRIVATE. Compare only through the smaller length before comparing total sizes. A descriptor can be closed while its mapping remains valid; unmap both regions before returning the result.",
+        [
+            "Require two regular files, each no larger than 64 MiB.",
+            "Map nonempty files and represent an empty file without a mapping.",
+            "Compare bytes within bounds, then detect unequal lengths.",
+            "Unmap both regions; return 0 for equal, 1 for different and 2 for errors."
+        ],
+        "./build/cmp samples/message.txt samples/message.txt\nprintf 'status=%s\\n' \"$?\"",
+        "status=0\n",
+        "Quiet, like cmp -s: no byte offsets or text output. Two stable regular files, at most 64 MiB each; follows symlinks. Do not modify or truncate either file during comparison: MAP_PRIVATE is not a snapshot and concurrent truncation can cause SIGBUS. Setup/mapping/cleanup errors diagnose and exit 2.",
+        "Report the first differing byte offset, preserving distinct comparison and output-error statuses."
+    ),
+    lesson!(
+        "xargs",
+        "Create, replace and reap a child",
+        "Run one absolute executable per literal stdin line.",
+        "Processes",
+        "Advanced",
+        [
+            "read(0)",
+            "fork(57)",
+            "open(2)",
+            "dup2(33)",
+            "close(3)",
+            "execve(59)",
+            "wait4(61)",
+            "exit(60)"
+        ],
+        [
+            "process lifecycle",
+            "argv and envp",
+            "descriptor inheritance",
+            "wait status"
+        ],
+        "fork creates a child with copied memory and inherited descriptors. The child redirects stdin to /dev/null, then execve replaces its image with the requested executable. The parent waits for that exact PID before reusing its line buffer. No shell interprets the argument.",
+        [
+            "Build a NULL-terminated argv and preserve the inherited envp pointer.",
+            "Collect one literal argument per LF-delimited input record.",
+            "Fork; let the child redirect stdin and execute the absolute path.",
+            "Retry an interrupted wait4, reap the child and stop on any nonzero raw status."
+        ],
+        "printf 'one two\\nthree\\n' | ./build/xargs /bin/echo",
+        "one two\nthree\n",
+        "One absolute executable path; no PATH search, shell, quoting, option parser, batching or parallelism. Each line is one argument; an empty line is an empty argument, empty input runs nothing. Maximum 4096 payload bytes; embedded NUL is rejected. Final unterminated lines run too. Child stdin is /dev/null; stdout, stderr, environment and permissions are inherited. Any child failure stops with status 1. Children may run indefinitely or modify files; this is not a sandbox.",
+        "Decode normal exits versus signals from wait status, then add a small explicit maximum for concurrent children."
+    ),
+    lesson!(
+        "dd",
+        "Distinguish blocks from read calls",
+        "Copy a bounded number of full input blocks with a partial final block.",
+        "Streams",
+        "Intermediate",
+        ["read(0)", "write(1)", "exit(60)"],
+        [
+            "short reads",
+            "block accumulation",
+            "bounded parsing",
+            "EOF"
+        ],
+        "A pipe may return fewer bytes than requested without reaching EOF. Fill a 4096-byte block across as many reads as needed before writing it. A final EOF may leave a shorter block, which is still copied exactly. Stop after the requested number of blocks without reading ahead.",
+        [
+            "Parse a decimal block limit in 0..1024 with the shared bounded parser.",
+            "Accumulate short reads until the buffer is full or EOF arrives.",
+            "Write only the accumulated bytes, decrement the block budget and repeat."
+        ],
+        "printf 'hello\\n' | ./build/dd 1",
+        "hello\n",
+        "Syntax: dd BLOCKS. stdin to stdout only, fixed 4096-byte blocks, maximum 1024 blocks (4 MiB). No if=/of= arguments, seek, conversions or statistics. Redirections are performed by your shell and may overwrite files before this program starts.",
+        "Add a configurable block size with checked allocation and explain the difference between short read records and full-block input semantics."
+    ),
+    lesson!(
+        "truncate",
+        "Change a file's logical extent",
+        "Shrink or extend a real file using ftruncate.",
+        "Filesystem",
+        "Intermediate",
+        ["open(2)", "ftruncate(77)", "close(3)", "exit(60)"],
+        [
+            "logical size",
+            "sparse files",
+            "descriptors",
+            "destructive side effects"
+        ],
+        "Parse the new length before opening anything. Open without O_TRUNC so a bad size cannot accidentally empty an existing file, then apply ftruncate to the descriptor. Extending exposes zero-filled bytes; shrinking permanently discards bytes beyond the new end.",
+        [
+            "Validate a decimal byte length in 0..1073741824.",
+            "Open or create the path with owner read/write permissions for new files.",
+            "Resize through the descriptor, check the result and close it."
+        ],
+        "./build/truncate 16 build/extent-demo.bin\n./build/stat build/extent-demo.bin",
+        "16\n",
+        "Syntax: truncate BYTES PATH, up to 1 GiB logical size. Creates missing files, follows symlinks, preserves existing permission bits and REALLY discards data when shrinking. Use disposable regular files only. New mode 0600 is subject to umask; physical allocation and durability are not guaranteed. No GNU flags or suffixes.",
+        "Compare st_size with st_blocks before and after extension; explain why a larger logical file need not occupy that much storage."
+    ),
+    lesson!(
+        "mkfifo",
+        "Create a filesystem rendezvous",
+        "Create a named pipe for communication between processes.",
+        "Filesystem",
+        "Intermediate",
+        ["mknod(133)", "exit(60)"],
+        ["FIFOs", "file type bits", "IPC", "blocking opens"],
+        "A FIFO is a named pipe, not an ordinary file containing saved bytes. mknod combines the FIFO file-type bits with owner read/write permission bits. Creation itself does not start a reader or writer; opening the FIFO later may block until its counterpart appears.",
+        [
+            "Pass one new path and combine S_IFIFO with mode 0600.",
+            "Use device number zero, check the creation result and return.",
+            "Let two ordinary programs open opposite ends and exchange a byte stream."
+        ],
+        "./build/mkfifo build/channel-demo\n./build/cat build/channel-demo &\nreader=$!\nprintf 'hello fifo\\n' > build/channel-demo\nwait \"$reader\"\n./build/rm build/channel-demo",
+        "hello fifo\n",
+        "Creates exactly one new FIFO with mode 0600 subject to umask; existing paths fail. No recursive parents, mode flags or actual I/O in mkfifo itself. Run the recipe in a disposable Linux shell: a missing reader or writer can leave the other blocked, and the FIFO path persists until removed.",
+        "Use a nonblocking reader and inspect EAGAIN versus EOF when writers connect and disconnect."
+    ),
 ];
 
 #[cfg(test)]
@@ -902,7 +1172,7 @@ mod tests {
     fn catalog_has_unique_complete_buildable_entries() {
         let makefile = include_str!("../Makefile");
         let mut ids = std::collections::HashSet::new();
-        assert_eq!(LESSONS.len(), 40);
+        assert_eq!(LESSONS.len(), 50);
         for lesson in LESSONS {
             assert!(ids.insert(lesson.id), "duplicate {}", lesson.id);
             assert!(lesson.id.bytes().all(|b| b.is_ascii_lowercase()));
