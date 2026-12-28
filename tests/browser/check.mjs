@@ -50,6 +50,13 @@ test("catalog navigation, source, recipes, progress, keyboard and mobile layout"
     await page.goto(host.url);
     await page.locator("#commands a").last().waitFor();
     assert.equal(await page.locator("#commands a").count(), 40);
+    const darkCode = await page.locator(".code-card").evaluate((node) => getComputedStyle(node).backgroundColor);
+    await page.getByRole("button", { name: "Switch to light theme" }).click();
+    assert.notEqual(await page.locator(".code-card").evaluate((node) => getComputedStyle(node).backgroundColor), darkCode);
+    await page.reload();
+    await page.locator("#commands a").last().waitFor();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+    await page.getByRole("button", { name: "Switch to dark theme" }).click();
     assert.equal(await page.locator("#lesson-command").textContent(), "echo");
     assert.equal(await page.locator(".part-step").count(), 3);
     const first = await page.locator("#panel code").textContent();
@@ -104,9 +111,17 @@ test("catalog navigation, source, recipes, progress, keyboard and mobile layout"
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(`${host.url}/#echo`);
     await page.locator("#tab-lesson").click();
-    await page.evaluate(() => document.querySelector("#notice").classList.remove("visible"));
+    await page.evaluate(() => {
+      document.querySelector("#notice").classList.remove("visible");
+      window.scrollTo(0, 0);
+    });
     const output = globalThis.process.env.ASSEMBLY_SCREENSHOT;
     if (output) await page.screenshot({ path: output });
+    const light = globalThis.process.env.ASSEMBLY_LIGHT_SCREENSHOT;
+    if (light) {
+      await page.getByRole("button", { name: "Switch to light theme" }).click();
+      await page.screenshot({ path: light });
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -123,7 +138,7 @@ async function pagesServer() {
     if (!target.startsWith(path.join(root, "docs") + path.sep)) { response.writeHead(403).end(); return; }
     try {
       const body = await readFile(target);
-      const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png" };
+      const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2" };
       response.writeHead(200, { "Content-Type": types[path.extname(target)] || "application/octet-stream" }).end(body);
     } catch (error) {
       if (error.code === "ENOENT") response.writeHead(404).end();
@@ -148,13 +163,26 @@ test("Pages home links to a subpath-safe, read-only catalog with forty guided le
     page.on("response", (response) => { if (response.status() >= 400) failures.push(response.url()); });
     await page.goto(host.url);
     assert.match(await page.title(), /without the magic/i);
+    const darkPreview = await page.locator(".product-frame img").getAttribute("src");
     await page.getByRole("button", { name: "Switch to light theme" }).click();
+    assert.notEqual(await page.locator(".product-frame img").getAttribute("src"), darkPreview);
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
     await page.reload();
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
     await page.getByRole("button", { name: "Switch to dark theme" }).click();
+    assert.equal(await page.locator(".product-frame img").getAttribute("src"), darkPreview);
     const home = globalThis.process.env.ASSEMBLY_HOME_SCREENSHOT;
     if (home) await page.screenshot({ path: home, fullPage: true });
+    const homeAccent = await page.locator("html").evaluate((node) => getComputedStyle(node).getPropertyValue("--accent"));
+    await page.getByRole("link", { name: "Explore the catalog", exact: false }).click();
+    await page.locator("#commands a").last().waitFor();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    assert.equal(await page.locator("html").evaluate((node) => getComputedStyle(node).getPropertyValue("--accent")), homeAccent);
+    await page.getByRole("button", { name: "Switch to light theme" }).click();
+    await page.goto(host.url);
+    await page.getByRole("button", { name: "Switch to dark theme" }).waitFor();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+    await page.getByRole("button", { name: "Switch to dark theme" }).click();
     await page.getByRole("link", { name: "Explore the catalog", exact: false }).click();
     await page.locator("#commands a").last().waitFor();
     assert.equal(await page.locator("#commands a").count(), 40);

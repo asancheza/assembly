@@ -6,17 +6,19 @@
   <meta name="description" content="Learn Linux x86-64 assembly by building 40 familiar commands. Real NASM source, explained in small parts, with a web catalog and Rust TUI.">
   <meta name="color-scheme" content="dark light">
   <title>Assembly / The command line, without the magic</title>
+  <link rel="stylesheet" href="catalog/theme.css">
   <link rel="stylesheet" href="site.css">
-  <script src="site.js" defer></script>
+  <script type="module" src="site.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <div class="announcement"><span>40 commands. Now explained one small part at a time.</span><a href="catalog/">Open the field guide <span aria-hidden="true">&rarr;</span></a></div>
+  <div class="home-shell">
   <header class="site-header">
     <nav class="wrap navigation" aria-label="Main navigation">
       <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">a_</span> assembly</a>
       <div class="nav-links"><a href="#learn">The approach</a><a href="#collection">The collection</a><a href="#install">Run locally</a></div>
-      <div class="nav-actions"><button id="theme" type="button" aria-label="Switch to light theme" hidden>Light</button><a class="button small" href="https://github.com/asancheza/assembly">GitHub <span aria-hidden="true">&nearr;</span></a></div>
+      <div class="nav-actions"><button id="theme" class="theme-toggle" type="button" aria-label="Switch to light theme" hidden><svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg><svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10Z"/></svg></button><a class="button primary small" href="catalog/">Get started <span aria-hidden="true">&nearr;</span></a></div>
     </nav>
   </header>
   <main id="main">
@@ -28,7 +30,7 @@
       <p class="hero-meta">40 real implementations <span>/</span> NASM x86-64 <span>/</span> No libc</p>
       <figure class="product-frame">
         <div class="frame-bar"><div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div><span>assembly / the low-level field guide</span><a href="catalog/#echo">Open workspace <span aria-hidden="true">&nearr;</span></a></div>
-        <a href="catalog/#echo" aria-label="Open the interactive echo lesson"><img src="media/catalog.png" width="1440" height="1000" fetchpriority="high" alt="The real Assembly web workspace: a command list, small guided source fragments and English explanations for echo."></a>
+        <a href="catalog/#echo" aria-label="Open the interactive echo lesson"><img src="media/catalog.png" data-dark-src="media/catalog.png" data-light-src="media/catalog-light.png" width="1440" height="1000" fetchpriority="high" alt="The real Assembly web workspace: a command list, small guided source fragments and English explanations for echo."></a>
         <figcaption>Real learning workspace. Browse here; compile and execute in your own Linux lab.</figcaption>
       </figure>
     </section>
@@ -68,6 +70,7 @@ cargo run --locked -- tui</code></pre></div><div class="install-notice"><strong>
     <section class="closing wrap"><div class="eyebrow">FROM COMMAND TO KERNEL</div><h2>Less magic.<br>More understanding.</h2><p>Your first syscall is a few instructions away.</p><a class="button primary" href="catalog/#echo">Take echo apart <span aria-hidden="true">&rarr;</span></a></section>
   </main>
   <footer class="wrap footer"><div><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">a_</span> assembly</a><p>Small commands. A deeper understanding.</p></div><div><strong>LEARN</strong><a href="catalog/">All 40 commands</a><a href="catalog/#echo">Start with echo</a><a href="https://github.com/asancheza/assembly#study-the-machine">Debugging tools</a></div><div><strong>BUILD</strong><a href="https://github.com/asancheza/assembly">Source on GitHub</a><a href="https://github.com/asancheza/assembly#browse-the-catalog">Web &amp; TUI setup</a><a href="https://github.com/asancheza/assembly/blob/main/LICENSE">MIT license</a></div><p class="footer-note">Linux x86-64 / NASM<br>No analytics. No hosted shell.<br>Educational, intentionally simplified.</p></footer>
+  </div>
   <p id="status" class="toast" role="status" aria-live="polite"></p>
 </body>
 </html>

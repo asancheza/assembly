@@ -29,6 +29,11 @@ the complete source in a separate tab; the shared runtime; build/run recipes;
 foundations; and locally saved exploration marks. Expected output is **authored
 teaching material**, not fabricated live execution.
 
+The home and web catalog share the Linear dark/light palette used by
+Kube Commander, with neutral surfaces, violet accents and locally served Inter.
+The theme switcher remembers your choice across the home and hosted catalog.
+Inter is bundled under the SIL Open Font License in `web/Inter-LICENSE.txt`.
+
 The TUI reads the exact same embedded lessons and source:
 
 | Key | Action |

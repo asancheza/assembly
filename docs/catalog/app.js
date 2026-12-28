@@ -1,3 +1,5 @@
+import { initTheme } from "./theme.js";
+
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -14,6 +16,8 @@ let completed = new Set();
 let widget;
 let noticeTimer;
 let credential = "";
+
+initTheme(notify);
 
 function notify(message) {
   $("#notice").textContent = message;

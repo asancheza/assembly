@@ -72,6 +72,37 @@ pub fn app(terminal: Option<TerminalService>, assets: PathBuf) -> Router {
             }),
         )
         .route(
+            "/theme.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../web/theme.css"),
+                )
+            }),
+        )
+        .route(
+            "/theme.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/theme.js"),
+                )
+            }),
+        )
+        .route(
+            "/InterVariable.woff2",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "font/woff2")],
+                    &include_bytes!("../web/InterVariable.woff2")[..],
+                )
+            }),
+        )
+        .route(
+            "/Inter-LICENSE.txt",
+            get(|| async { include_str!("../web/Inter-LICENSE.txt") }),
+        )
+        .route(
             "/api/catalog",
             get(move || async move { Json(snapshot(enabled, false)) }),
         );
