@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!Makefile
+!examples/
+!examples/**
+!samples/
+!samples/**
+!tests/
+!tests/examples.py

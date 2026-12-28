@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-catalog="api/catalog">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Learn Linux x86-64 assembly through forty small commands, explained one code fragment at a time.">
+  <title>Assembly / From command to kernel</title>
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to lesson</a>
+  <aside class="sidebar" aria-label="Command catalog">
+    <a class="brand" href="#echo"><span class="brand-mark">a_</span> assembly<span class="version">0.1</span></a>
+    <div class="sidebar-intro">Small commands.<br>A deeper understanding.</div>
+    <label class="search-label" for="search">FIND A COMMAND <kbd>/</kbd></label>
+    <input id="search" type="search" placeholder="Search commands, syscalls..." autocomplete="off">
+    <label class="sr-only" for="category">Filter by category</label>
+    <select id="category"><option value="">All categories</option></select>
+    <div class="list-caption"><span>THE COMMAND LINE, UNPACKED</span><span id="count">40</span></div>
+    <nav id="commands" aria-label="Lessons"><p>Loading catalog...</p></nav>
+    <div class="sidebar-bottom"><span id="progress">0 / 40 explored</span><div class="progress-track"><div id="progress-bar"></div></div><p>Linux x86-64 / NASM<br>No libc. Just you and the kernel.</p></div>
+  </aside>
+  <main id="content" tabindex="-1">
+    <header class="topbar"><div><span class="crumb">THE LOW-LEVEL FIELD GUIDE</span><span class="divider">/</span><span id="breadcrumb">echo</span></div><button id="open-terminal" class="quiet" type="button"><span class="terminal-icon">&gt;_</span> Local terminal</button></header>
+    <div class="workspace">
+      <div class="intro-line"><span class="eyebrow">UNDERSTAND WHAT RUNS UNDERNEATH.</span><span class="pill" id="lesson-count">40 HANDS-ON LESSONS</span></div>
+      <section class="hero" aria-labelledby="lesson-title">
+        <div><div class="lesson-meta"><span id="lesson-index">01</span><span id="level">Beginner</span><span id="lesson-category">Output</span></div><h1><span class="prompt">$</span> <span id="lesson-command">echo</span><span class="cursor">_</span></h1><h2 id="lesson-title">Your first syscall</h2><p id="summary">Turn argument pointers into bytes on stdout.</p></div>
+        <div class="hero-note"><span class="tiny-label">THE IDEA</span><p>A familiar command.<br>A few instructions.<br>No hidden machinery.</p><span class="architecture">ELF64 &middot; INTEL SYNTAX</span></div>
+      </section>
+      <div id="platform" class="platform-note">Loading host information...</div>
+      <div class="section-bar"><div role="tablist" aria-label="Lesson sections" id="tabs"><button id="tab-lesson" role="tab" aria-selected="true" aria-controls="panel" data-tab="lesson">01 &nbsp; Step by step</button><button id="tab-source" role="tab" aria-selected="false" aria-controls="panel" data-tab="source" tabindex="-1">02 &nbsp; Full source</button><button id="tab-run" role="tab" aria-selected="false" aria-controls="panel" data-tab="run" tabindex="-1">03 &nbsp; Build &amp; run</button><button id="tab-foundations" role="tab" aria-selected="false" aria-controls="panel" data-tab="foundations" tabindex="-1">Foundations</button></div><button id="complete" class="complete" type="button" aria-pressed="false">Mark explored</button></div>
+      <div id="panel" role="tabpanel" aria-labelledby="tab-lesson" tabindex="0"></div>
+      <footer><span>LEARN THE BOUNDARY. THEN BUILD BEYOND IT.</span><span>Educational implementations, not GNU replacements.</span></footer>
+    </div>
+  </main>
+  <aside id="terminal-panel" hidden aria-label="Local Resh terminal">
+    <div class="terminal-heading"><div><strong>&gt;_ Resh</strong><span>REAL LOCAL SHELL / EXPLICIT OPT-IN</span></div><button id="hide-terminal" type="button" class="quiet">Hide panel</button></div>
+    <p class="terminal-warning">Runs as your OS user. Not a sandbox or Linux emulator. Commands can modify files. Hiding this panel does not close a running shell; use Close in Resh.</p>
+    <p id="terminal-help"></p>
+    <form id="terminal-auth" hidden><label for="token">Private terminal credential</label><input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your 64-character token"><button type="submit">Load Resh</button></form>
+    <div id="terminal-mount"></div>
+  </aside>
+  <p id="notice" role="status" aria-live="polite"></p>
+</body>
+</html>

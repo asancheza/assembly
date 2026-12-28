@@ -1,0 +1,2266 @@
+{
+  "lessons": [
+    {
+      "id": "echo",
+      "title": "Your first syscall",
+      "summary": "Turn argument pointers into bytes on stdout.",
+      "category": "Output",
+      "level": "Beginner",
+      "syscalls": [
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "argv",
+        "pointers",
+        "strings"
+      ],
+      "explanation": "echo is a small tour of the process entry stack. Each argv element is a pointer, not the string itself. We measure the NUL-terminated argument, send only its bytes to descriptor 1, and explicitly write separators and a final line feed.",
+      "steps": [
+        "Start at argv[1]; argv[0] is the executable name.",
+        "Use strlen to compute the byte count; write_all handles interrupted and partial writes.",
+        "Increment the argument index, emit spaces between arguments, then write byte 10."
+      ],
+      "build": "make",
+      "run": "./build/echo hello 'low level'",
+      "expected": "hello low level\n",
+      "limits": "No flags, escape interpretation or -n. All arguments, including -n, print literally.",
+      "exercise": "Add a single leading -n option. How do you keep an argument containing spaces intact?",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    mov r14d, 1\n.argument:\n    cmp r14, r12\n    jae .newline\n    cmp r14, 1\n    je .print\n    mov edi, 1\n    lea rsi, [space]\n    mov edx, 1\n    call write_all\n.print:\n    mov rsi, [r13 + r14*8]\n    call strlen\n    mov edi, 1\n    call write_all\n    inc r14\n    jmp .argument\n.newline:\n    mov edi, 1\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Walk the argument pointers",
+          "explanation": "r14 starts at 1 to skip the executable name. Compare it with argc in r12. Before each argument except the first, write one space. The argv address is in r13; multiplying the index by eight selects a pointer, not a character.",
+          "file": "examples/echo.asm",
+          "start_line": 3,
+          "end_line": 13,
+          "code": "main:\n    mov r14d, 1\n.argument:\n    cmp r14, r12\n    jae .newline\n    cmp r14, 1\n    je .print\n    mov edi, 1\n    lea rsi, [space]\n    mov edx, 1\n    call write_all"
+        },
+        {
+          "title": "Measure and write one argument",
+          "explanation": "Load the string pointer from argv into rsi. strlen returns its byte length in rdx without consuming the pointer. Set rdi to stdout, then call write_all. Increment the argument index and jump back to the loop.",
+          "file": "examples/echo.asm",
+          "start_line": 14,
+          "end_line": 20,
+          "code": ".print:\n    mov rsi, [r13 + r14*8]\n    call strlen\n    mov edi, 1\n    call write_all\n    inc r14\n    jmp .argument"
+        },
+        {
+          "title": "Terminate the line and return success",
+          "explanation": "A line feed is byte 10 stored at newline. Write exactly one byte, clear eax to return status zero, then ret to the shared _start wrapper. The complete file is available in Full source.",
+          "file": "examples/echo.asm",
+          "start_line": 21,
+          "end_line": 27,
+          "code": ".newline:\n    mov edi, 1\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "true",
+      "title": "Success is a number",
+      "summary": "Return status zero without printing anything.",
+      "category": "Processes",
+      "level": "Beginner",
+      "syscalls": [
+        "exit(60)"
+      ],
+      "concepts": [
+        "exit status",
+        "shell conditionals"
+      ],
+      "explanation": "A shell tests the process exit status, not its printed output. main clears eax, which also clears rax. The shared entry point transfers that zero into rdi before the exit syscall.",
+      "steps": [
+        "Read the _start wrapper in common.inc.",
+        "Follow the value zero from eax to rdi.",
+        "Use the shell's $? immediately after execution."
+      ],
+      "build": "make",
+      "run": "./build/true; printf 'status=%s\\n' \"$?\"",
+      "expected": "status=0\n",
+      "limits": "Arguments are ignored. No help or version options.",
+      "exercise": "Use this executable on the left side of && and ||. Which branch runs?",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    xor eax, eax                ; shell success; arguments intentionally ignored\n    ret\n",
+      "parts": [
+        {
+          "title": "Enter without a C runtime",
+          "explanation": "The kernel enters _start with argc on the stack. We keep argc in r12 and argv in r13, then call the lesson's main label. call saves a return address so main can return with ret.",
+          "file": "examples/common.inc",
+          "start_line": 41,
+          "end_line": 44,
+          "code": "_start:\n    mov r12, [rsp]               ; argc\n    lea r13, [rsp + 8]           ; argv; envp follows its NULL terminator\n    call main"
+        },
+        {
+          "title": "Choose an exit status",
+          "explanation": "This is the entire command-specific body. true clears eax for status zero; false puts one in eax. Neither prints a word: the shell consumes the numeric status, not stdout.",
+          "file": "examples/true.asm",
+          "start_line": 3,
+          "end_line": 5,
+          "code": "main:\n    xor eax, eax                ; shell success; arguments intentionally ignored\n    ret"
+        },
+        {
+          "title": "Hand the status to Linux",
+          "explanation": "Back in _start, move the returned value into the first syscall argument, rdi. Put exit's Linux x86-64 number 60 in eax and execute syscall. This ends the process rather than returning to a caller.",
+          "file": "examples/common.inc",
+          "start_line": 45,
+          "end_line": 48,
+          "code": "    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n"
+        }
+      ]
+    },
+    {
+      "id": "false",
+      "title": "Failure without an error message",
+      "summary": "Explore a nonzero process exit status.",
+      "category": "Processes",
+      "level": "Beginner",
+      "syscalls": [
+        "exit(60)"
+      ],
+      "concepts": [
+        "exit status",
+        "control flow"
+      ],
+      "explanation": "false deliberately returns 1. Nothing failed inside the kernel: the nonzero status is the utility's useful result. Distinguish application-level outcomes from a syscall returning a negative errno.",
+      "steps": [
+        "Set eax to one.",
+        "Return to _start, which calls exit.",
+        "Observe that stdout and stderr remain empty."
+      ],
+      "build": "make",
+      "run": "./build/false; printf 'status=%s\\n' \"$?\"",
+      "expected": "status=1\n",
+      "limits": "Arguments are ignored. No diagnostics because this is an intentional negative result.",
+      "exercise": "Change the return value to 42 and inspect $?. What happens to values above 255?",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    mov eax, 1                  ; shell failure, not a printed boolean\n    ret\n",
+      "parts": [
+        {
+          "title": "Enter without a C runtime",
+          "explanation": "The kernel enters _start with argc on the stack. We keep argc in r12 and argv in r13, then call the lesson's main label. call saves a return address so main can return with ret.",
+          "file": "examples/common.inc",
+          "start_line": 41,
+          "end_line": 44,
+          "code": "_start:\n    mov r12, [rsp]               ; argc\n    lea r13, [rsp + 8]           ; argv; envp follows its NULL terminator\n    call main"
+        },
+        {
+          "title": "Choose an exit status",
+          "explanation": "This is the entire command-specific body. true clears eax for status zero; false puts one in eax. Neither prints a word: the shell consumes the numeric status, not stdout.",
+          "file": "examples/false.asm",
+          "start_line": 3,
+          "end_line": 5,
+          "code": "main:\n    mov eax, 1                  ; shell failure, not a printed boolean\n    ret"
+        },
+        {
+          "title": "Hand the status to Linux",
+          "explanation": "Back in _start, move the returned value into the first syscall argument, rdi. Put exit's Linux x86-64 number 60 in eax and execute syscall. This ends the process rather than returning to a caller.",
+          "file": "examples/common.inc",
+          "start_line": 45,
+          "end_line": 48,
+          "code": "    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n"
+        }
+      ]
+    },
+    {
+      "id": "pwd",
+      "title": "Ask the kernel where you are",
+      "summary": "Fill a buffer with the current working directory.",
+      "category": "Filesystem",
+      "level": "Beginner",
+      "syscalls": [
+        "getcwd(79)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "buffers",
+        "NUL terminator",
+        "addresses"
+      ],
+      "explanation": "getcwd writes an absolute path into our 4096-byte buffer. The raw Linux syscall returns the number of bytes including the trailing NUL. Subtract one before writing, otherwise a hidden NUL enters stdout.",
+      "steps": [
+        "Pass the buffer address in rdi and its capacity in rsi.",
+        "Check the signed result before using it as a length.",
+        "Print the path without its NUL and add a newline."
+      ],
+      "build": "make",
+      "run": "./build/pwd",
+      "expected": "<absolute working directory>\n",
+      "limits": "Physical kernel path, no logical $PWD handling. Paths that exceed 4096 bytes fail explicitly.",
+      "exercise": "Run through a symlink and compare this output with the shell's pwd -L and pwd -P.",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rdi, [buffer]\n    mov esi, 4096\n    mov eax, SYS_getcwd\n    syscall\n    test rax, rax\n    js fail\n    lea rsi, [buffer]\n    lea rdx, [rax - 1]           ; getcwd counts the trailing NUL\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Ask for a bounded pathname",
+          "explanation": "Require no arguments. getcwd receives a destination pointer in rdi and capacity 4096 in rsi. A negative signed result means the kernel could not supply a path; never use it as a length.",
+          "file": "examples/pwd.asm",
+          "start_line": 5,
+          "end_line": 13,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    lea rdi, [buffer]\n    mov esi, 4096\n    mov eax, SYS_getcwd\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Remove the string terminator from the length",
+          "explanation": "The raw getcwd syscall includes the terminal NUL in its return count. Compute rax - 1 for stdout and pass the buffer address to write_all. Printing the NUL would add an invisible byte to a pipe.",
+          "file": "examples/pwd.asm",
+          "start_line": 14,
+          "end_line": 17,
+          "code": "    lea rsi, [buffer]\n    lea rdx, [rax - 1]           ; getcwd counts the trailing NUL\n    mov edi, 1\n    call write_all"
+        },
+        {
+          "title": "Finish the text record",
+          "explanation": "write_all preserves rdi, so it is still stdout. Point rsi at a single LF, set length to one, write it, and return zero.",
+          "file": "examples/pwd.asm",
+          "start_line": 18,
+          "end_line": 22,
+          "code": "    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "cat",
+      "title": "A file is a stream",
+      "summary": "Copy stdin or one file to stdout in chunks.",
+      "category": "Streams",
+      "level": "Beginner",
+      "syscalls": [
+        "open(2)",
+        "read(0)",
+        "write(1)",
+        "close(3)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "file descriptors",
+        "EOF",
+        "streaming"
+      ],
+      "explanation": "cat needs no notion of lines. It reads up to 4096 bytes, writes exactly the returned count, and repeats until EOF. Keeping the input descriptor in r14 prevents helper calls from losing it.",
+      "steps": [
+        "Use descriptor 0 with no argument; otherwise open the named path read-only.",
+        "Treat a negative read as failure, zero as EOF and a positive result as the valid buffer length.",
+        "Close a file we opened; leave inherited stdin to the process owner."
+      ],
+      "build": "make",
+      "run": "./build/cat samples/message.txt",
+      "expected": "hello from assembly\nlearn the syscall boundary\nhello again\n",
+      "limits": "Zero or one file; no flags, '-' stdin alias or directory handling. Binary bytes are preserved.",
+      "exercise": "Add support for multiple files without allocating a buffer for the entire input.",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 2\n    ja usage\n    xor r14d, r14d\n    cmp r12, 1\n    je .read\n    mov rdi, [r13 + 8]\n    xor esi, esi                 ; O_RDONLY\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n.read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close\n    mov rdx, rax\n    mov edi, 1\n    call write_all\n    jmp .read\n.close:\n    cmp r12, 1\n    je .done\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Choose stdin or open one file",
+          "explanation": "r14 initially holds descriptor zero, stdin. With one path, open it O_RDONLY and replace r14 with the returned descriptor. Reject extra arguments and negative open results.",
+          "file": "examples/cat.asm",
+          "start_line": 5,
+          "end_line": 17,
+          "code": "main:\n    cmp r12, 2\n    ja usage\n    xor r14d, r14d\n    cmp r12, 1\n    je .read\n    mov rdi, [r13 + 8]\n    xor esi, esi                 ; O_RDONLY\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax"
+        },
+        {
+          "title": "Copy the bytes actually read",
+          "explanation": "read_retry fills at most 4096 bytes. Negative means failure, zero means EOF, and a positive rax is the exact length to write. Do not write the whole capacity: the last chunk may be shorter.",
+          "file": "examples/cat.asm",
+          "start_line": 18,
+          "end_line": 29,
+          "code": ".read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close\n    mov rdx, rax\n    mov edi, 1\n    call write_all\n    jmp .read"
+        },
+        {
+          "title": "Close only the descriptor we own",
+          "explanation": "A file opened by this command must be closed and its result checked. Inherited stdin does not belong to this cleanup branch. Return zero only after the operation succeeds.",
+          "file": "examples/cat.asm",
+          "start_line": 30,
+          "end_line": 40,
+          "code": ".close:\n    cmp r12, 1\n    je .done\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "head",
+      "title": "Stop a stream early",
+      "summary": "Print the first ten lines from stdin.",
+      "category": "Streams",
+      "level": "Beginner",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "line feed",
+        "counters",
+        "pipes"
+      ],
+      "explanation": "A line ends with byte 10, not with a C string terminator. This deliberately simple version reads one byte at a time so the line counter is easy to follow. It exits after ten line feeds or EOF.",
+      "steps": [
+        "Initialize a ten-line countdown.",
+        "Copy each byte before testing whether it is a line feed.",
+        "Stop at the tenth LF; preserve a final unterminated line on short input."
+      ],
+      "build": "make",
+      "run": "./build/head < samples/message.txt",
+      "expected": "hello from assembly\nlearn the syscall boundary\nhello again\n",
+      "limits": "stdin only, fixed ten-line limit, no flags. One syscall pair per byte is intentionally inefficient.",
+      "exercise": "Buffer 4096 bytes and find the tenth LF inside a chunk without printing bytes after it.",
+      "source": "%include \"common.inc\"\nsection .bss\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    mov r14d, 10\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n    mov edi, 1\n    mov edx, 1\n    call write_all\n    cmp byte [input], 10\n    jne .read\n    dec r14\n    jnz .read\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Set the line budget",
+          "explanation": "Require stdin-only usage and put ten in r14. This is a count of remaining line-feed bytes, not a count of reads.",
+          "file": "examples/head.asm",
+          "start_line": 5,
+          "end_line": 8,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    mov r14d, 10"
+        },
+        {
+          "title": "Read and copy a byte",
+          "explanation": "Read one byte. Stop cleanly at EOF and report read failures. Write the byte before classifying it so the tenth line's LF is retained.",
+          "file": "examples/head.asm",
+          "start_line": 9,
+          "end_line": 19,
+          "code": ".read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n    mov edi, 1\n    mov edx, 1\n    call write_all"
+        },
+        {
+          "title": "Stop at the tenth LF",
+          "explanation": "Ordinary bytes jump back without changing the budget. A line feed decrements r14. Reaching zero exits immediately; EOF can also end a short or unterminated input.",
+          "file": "examples/head.asm",
+          "start_line": 20,
+          "end_line": 26,
+          "code": "    cmp byte [input], 10\n    jne .read\n    dec r14\n    jnz .read\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "tail",
+      "title": "Walk a buffer backwards",
+      "summary": "Find the last ten lines without splitting strings.",
+      "category": "Streams",
+      "level": "Intermediate",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "reverse scan",
+        "bounds",
+        "buffer capacity"
+      ],
+      "explanation": "This bounded version reads stdin into memory, then scans backward. A final LF terminates the last line; it must not count as an extra empty line. Finding the tenth earlier separator gives the first byte to print.",
+      "steps": [
+        "Accumulate at most 65536 bytes, with one extra byte reserved to detect overflow.",
+        "Skip one terminal LF while counting backward; allow the index to become negative.",
+        "Write the suffix in one logical operation using write_all."
+      ],
+      "build": "make",
+      "run": "./build/tail < samples/message.txt",
+      "expected": "hello from assembly\nlearn the syscall boundary\nhello again\n",
+      "limits": "stdin only, last ten lines, at most 64 KiB total input. Larger input exits 2 with a diagnostic.",
+      "exercise": "Replace whole-input storage with a ring buffer. How would you bound very long individual lines?",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 65537\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    add rsi, r14\n    mov edx, 65537\n    sub rdx, r14\n    call read_retry\n    test rax, rax\n    js fail\n    jz .scan\n    add r14, rax\n    cmp r14, 65536\n    ja usage\n    jmp .read\n.scan:\n    lea rsi, [buffer]\n    mov r8, r14\n    test r8, r8\n    jz .done\n    dec r8\n    mov r9d, 10\n    cmp byte [rsi + r8], 10\n    jne .back\n    dec r8                      ; do not count a terminal LF as an empty line\n.back:\n    test r8, r8\n    js .start\n    cmp byte [rsi + r8], 10\n    jne .previous\n    dec r9\n    jz .found\n.previous:\n    dec r8\n    jmp .back\n.found:\n    inc r8\n    jmp .output\n.start:\n    xor r8d, r8d\n.output:\n    add rsi, r8\n    mov rdx, r14\n    sub rdx, r8\n    mov edi, 1\n    call write_all\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Fill a bounded buffer",
+          "explanation": "r14 tracks used bytes. Read into buffer + used, reducing the remaining capacity each time. The 65537th byte exists only to detect input above 64 KiB; unsupported input is rejected, not truncated.",
+          "file": "examples/tail.asm",
+          "start_line": 5,
+          "end_line": 22,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    add rsi, r14\n    mov edx, 65537\n    sub rdx, r14\n    call read_retry\n    test rax, rax\n    js fail\n    jz .scan\n    add r14, rax\n    cmp r14, 65536\n    ja usage\n    jmp .read"
+        },
+        {
+          "title": "Position the backward scan",
+          "explanation": "Start at the last stored byte. If it is LF, step past it: a final separator ends a line but does not create an extra empty line. r9 holds the ten-line budget.",
+          "file": "examples/tail.asm",
+          "start_line": 23,
+          "end_line": 32,
+          "code": ".scan:\n    lea rsi, [buffer]\n    mov r8, r14\n    test r8, r8\n    jz .done\n    dec r8\n    mov r9d, 10\n    cmp byte [rsi + r8], 10\n    jne .back\n    dec r8                      ; do not count a terminal LF as an empty line"
+        },
+        {
+          "title": "Find the earlier separator",
+          "explanation": "Move the signed index backward. Count LFs until ten earlier separators are found, or the index becomes negative. Test the sign before indexing memory.",
+          "file": "examples/tail.asm",
+          "start_line": 33,
+          "end_line": 42,
+          "code": ".back:\n    test r8, r8\n    js .start\n    cmp byte [rsi + r8], 10\n    jne .previous\n    dec r9\n    jz .found\n.previous:\n    dec r8\n    jmp .back"
+        },
+        {
+          "title": "Write the suffix",
+          "explanation": "The byte after the found separator starts the output. If no such separator exists, use offset zero. Write used - offset bytes, preserving the original final newline state.",
+          "file": "examples/tail.asm",
+          "start_line": 43,
+          "end_line": 56,
+          "code": ".found:\n    inc r8\n    jmp .output\n.start:\n    xor r8d, r8d\n.output:\n    add rsi, r8\n    mov rdx, r14\n    sub rdx, r8\n    mov edi, 1\n    call write_all\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "wc",
+      "title": "Count bytes, not characters",
+      "summary": "Implement the core idea of wc -c.",
+      "category": "Streams",
+      "level": "Beginner",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "integer conversion",
+        "UTF-8",
+        "overflow"
+      ],
+      "explanation": "Add each successful read count to a 64-bit total. Do not scan for NUL: files can contain any byte. To print the integer, divide by ten repeatedly and build digits from right to left.",
+      "steps": [
+        "Read chunks until EOF and add their lengths.",
+        "Check the carry flag to detect unsigned overflow.",
+        "Call print_uint; inspect its quotient/remainder loop in common.inc."
+      ],
+      "build": "make",
+      "run": "printf 'abc\\n' | ./build/wc",
+      "expected": "4\n",
+      "limits": "stdin byte count only; no word/line counts, labels or flags. UTF-8 characters may occupy multiple bytes.",
+      "exercise": "Add a line-feed counter without assuming that each read ends on a line boundary.",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .print\n    add r14, rax\n    jc fail\n    jmp .read\n.print:\n    mov rax, r14\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Initialize a wide counter",
+          "explanation": "Reject arguments and zero the 64-bit total in r14. A byte count does not need to understand strings, words or UTF-8 characters.",
+          "file": "examples/wc.asm",
+          "start_line": 5,
+          "end_line": 8,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d"
+        },
+        {
+          "title": "Accumulate read lengths",
+          "explanation": "Read chunks until EOF. Add only the returned count to r14. The carry flag detects unsigned addition overflow; a negative read is checked before addition.",
+          "file": "examples/wc.asm",
+          "start_line": 9,
+          "end_line": 19,
+          "code": ".read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .print\n    add r14, rax\n    jc fail\n    jmp .read"
+        },
+        {
+          "title": "Convert binary to decimal",
+          "explanation": "Move the total into rax and call print_uint. That shared helper divides repeatedly by ten to build ASCII digits from right to left, then writes them with LF.",
+          "file": "examples/wc.asm",
+          "start_line": 20,
+          "end_line": 24,
+          "code": ".print:\n    mov rax, r14\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "grep",
+      "title": "Build a literal matcher",
+      "summary": "Select lines containing a fixed byte substring.",
+      "category": "Streams",
+      "level": "Intermediate",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "nested loops",
+        "substring search",
+        "line buffering"
+      ],
+      "explanation": "grep separates collecting a line from testing it. For each candidate start position, compare pattern bytes until all match or one differs. An empty pattern matches every existing line. The final unterminated line is tested too.",
+      "steps": [
+        "Collect a line, including its LF, into an 8192-byte buffer.",
+        "Exclude the terminal LF from searching; test every position where the full pattern can fit.",
+        "Write matching lines unchanged, and remember whether any matched for the exit status."
+      ],
+      "build": "make",
+      "run": "./build/grep hello < samples/message.txt",
+      "expected": "hello from assembly\nhello again\n",
+      "limits": "Literal, case-sensitive bytes; stdin only; one pattern; no regex or options. Maximum line length is 8192 bytes including LF. Status 1 means no match OR an I/O failure; 2 means invalid arguments/oversized line.",
+      "exercise": "Add -i for ASCII only, then explain why Unicode case folding requires a different design.",
+      "source": "%include \"common.inc\"\nsection .bss\nline: resb 8192\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov rbp, rdx                ; literal pattern length\n    xor r14d, r14d              ; current line length\n    mov ebx, 1                  ; grep: 1=no match, 0=match\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp r14, 8192\n    jae usage                   ; reject oversized lines, never truncate\n    mov al, [input]\n    lea rdi, [line]\n    mov [rdi + r14], al\n    inc r14\n    cmp al, 10\n    jne .read\n    call match_line\n    xor r14d, r14d\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    call match_line\n.done:\n    mov eax, ebx\n    ret\n\nmatch_line:\n    mov r8, r14\n    lea rdi, [line]\n    cmp byte [rdi + r8 - 1], 10\n    jne .length\n    dec r8                      ; newline is not part of the match\n.length:\n    cmp rbp, r8\n    ja .return\n    sub r8, rbp\n    xor r9d, r9d\n    mov r10, [r13 + 8]\n.position:\n    xor edx, edx\n.compare:\n    cmp rdx, rbp\n    je .matched\n    lea rax, [r9 + rdx]\n    mov al, [rdi + rax]\n    cmp al, [r10 + rdx]\n    jne .next\n    inc rdx\n    jmp .compare\n.next:\n    inc r9\n    cmp r9, r8\n    jbe .position\n.return:\n    ret\n.matched:\n    xor ebx, ebx\n    mov edi, 1\n    lea rsi, [line]\n    mov rdx, r14\n    jmp write_all\n",
+      "parts": [
+        {
+          "title": "Keep the pattern and result state",
+          "explanation": "One argv string is the literal pattern. strlen gives its length, saved in rbp. r14 is the current line length. ebx starts at one, meaning no matching line has been found yet.",
+          "file": "examples/grep.asm",
+          "start_line": 6,
+          "end_line": 13,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov rbp, rdx                ; literal pattern length\n    xor r14d, r14d              ; current line length\n    mov ebx, 1                  ; grep: 1=no match, 0=match"
+        },
+        {
+          "title": "Collect exactly one line",
+          "explanation": "Read a byte, enforce the 8192-byte line bound, and append it. When LF arrives, call match_line and reset the length. The syscall return and capacity are checked before storing.",
+          "file": "examples/grep.asm",
+          "start_line": 14,
+          "end_line": 32,
+          "code": ".read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp r14, 8192\n    jae usage                   ; reject oversized lines, never truncate\n    mov al, [input]\n    lea rdi, [line]\n    mov [rdi + r14], al\n    inc r14\n    cmp al, 10\n    jne .read\n    call match_line\n    xor r14d, r14d\n    jmp .read"
+        },
+        {
+          "title": "Handle a final line without LF",
+          "explanation": "EOF can leave a nonempty buffered line that has never been tested. Match it once, then return the remembered status. Empty input contains no lines to match.",
+          "file": "examples/grep.asm",
+          "start_line": 33,
+          "end_line": 40,
+          "code": ".eof:\n    test r14, r14\n    jz .done\n    call match_line\n.done:\n    mov eax, ebx\n    ret\n"
+        },
+        {
+          "title": "Compute the searchable payload",
+          "explanation": "r8 starts as the stored length. Exclude one trailing LF, then ensure the pattern fits. Subtract pattern length to obtain the last legal candidate position; an empty pattern is allowed.",
+          "file": "examples/grep.asm",
+          "start_line": 41,
+          "end_line": 52,
+          "code": "match_line:\n    mov r8, r14\n    lea rdi, [line]\n    cmp byte [rdi + r8 - 1], 10\n    jne .length\n    dec r8                      ; newline is not part of the match\n.length:\n    cmp rbp, r8\n    ja .return\n    sub r8, rbp\n    xor r9d, r9d\n    mov r10, [r13 + 8]"
+        },
+        {
+          "title": "Compare bytes at each candidate",
+          "explanation": "For each start position, rdx walks the pattern. Equal bytes advance the inner loop; a difference advances the candidate. A full comparison branches to matched, never past the line's bounds.",
+          "file": "examples/grep.asm",
+          "start_line": 53,
+          "end_line": 69,
+          "code": ".position:\n    xor edx, edx\n.compare:\n    cmp rdx, rbp\n    je .matched\n    lea rax, [r9 + rdx]\n    mov al, [rdi + rax]\n    cmp al, [r10 + rdx]\n    jne .next\n    inc rdx\n    jmp .compare\n.next:\n    inc r9\n    cmp r9, r8\n    jbe .position\n.return:\n    ret"
+        },
+        {
+          "title": "Emit and remember a match",
+          "explanation": "Clear ebx so the process will report success. Write the original line length, including LF if present. Jumping to write_all acts as a tail call: its ret returns to the caller of match_line.",
+          "file": "examples/grep.asm",
+          "start_line": 70,
+          "end_line": 75,
+          "code": ".matched:\n    xor ebx, ebx\n    mov edi, 1\n    lea rsi, [line]\n    mov rdx, r14\n    jmp write_all"
+        }
+      ]
+    },
+    {
+      "id": "yes",
+      "title": "Meet pipe backpressure",
+      "summary": "Produce repeated lines until interrupted.",
+      "category": "Output",
+      "level": "Beginner",
+      "syscalls": [
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "infinite loop",
+        "SIGPIPE",
+        "backpressure"
+      ],
+      "explanation": "yes repeats y or one supplied argument plus LF forever. It allocates no growing output buffer: a slow reader makes writes wait. When the pipe reader exits, the default SIGPIPE disposition normally terminates the producer.",
+      "steps": [
+        "Choose the default byte or argv[1].",
+        "Write the value and LF in a loop.",
+        "Use head as a bounded consumer; never run unbounded output just to inspect it."
+      ],
+      "build": "make",
+      "run": "./build/yes | ./build/head",
+      "expected": "y\ny\ny\ny\ny\ny\ny\ny\ny\ny\n",
+      "limits": "Zero or one argument, no flags. Direct invocation floods the terminal until Ctrl-C.",
+      "exercise": "Batch many lines into one buffer and compare syscall counts with strace -c.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    ja usage\n.loop:\n    cmp r12, 1\n    je .default\n    mov rsi, [r13 + 8]\n    call strlen\n    jmp .write\n.default:\n    lea rsi, [answer]\n    mov edx, 1\n.write:\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    jmp .loop\nsection .rodata\nanswer: db 'y'\n",
+      "parts": [
+        {
+          "title": "Validate the interface",
+          "explanation": "Allow zero or one argument. This command deliberately has no termination counter; use a bounded consumer such as head.",
+          "file": "examples/yes.asm",
+          "start_line": 3,
+          "end_line": 5,
+          "code": "main:\n    cmp r12, 2\n    ja usage"
+        },
+        {
+          "title": "Choose the repeated bytes",
+          "explanation": "With an argument, load its address and measure its length. Otherwise point at the single stored 'y'. An empty argument still produces empty lines.",
+          "file": "examples/yes.asm",
+          "start_line": 6,
+          "end_line": 14,
+          "code": ".loop:\n    cmp r12, 1\n    je .default\n    mov rsi, [r13 + 8]\n    call strlen\n    jmp .write\n.default:\n    lea rsi, [answer]\n    mov edx, 1"
+        },
+        {
+          "title": "Write and repeat",
+          "explanation": "Write the payload, then LF, then jump back. A slow pipe reader provides backpressure. When its reader closes, default SIGPIPE normally ends the process.",
+          "file": "examples/yes.asm",
+          "start_line": 15,
+          "end_line": 21,
+          "code": ".write:\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    jmp .loop"
+        }
+      ]
+    },
+    {
+      "id": "tee",
+      "title": "One input, two outputs",
+      "summary": "Duplicate stdin into stdout and a new file.",
+      "category": "Streams",
+      "level": "Intermediate",
+      "syscalls": [
+        "open(2)",
+        "read(0)",
+        "write(1)",
+        "close(3)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "fan-out",
+        "partial writes",
+        "exclusive creation"
+      ],
+      "explanation": "tee must send the same bytes to two file descriptors. write_all advances its source pointer, so reload the buffer and byte count before the second destination. Exclusive creation protects existing files in this learning version.",
+      "steps": [
+        "Create the destination with O_WRONLY | O_CREAT | O_EXCL and mode 0644.",
+        "Read a chunk and save its length in r15; write it to the file, then stdout.",
+        "Close the file and report any failure. A failed operation may leave a partial new file."
+      ],
+      "build": "make",
+      "run": "printf 'saved\\n' | ./build/tee build/tee-note.txt",
+      "expected": "saved\n",
+      "limits": "Exactly one new file, no append flag, refuses existing files. Not transactional; partial files can remain on I/O failure.",
+      "exercise": "Add append mode as an explicit option and document how it changes open flags.",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 193                ; exclusive creation, unlike GNU tee truncation\n    mov edx, 420\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close\n    mov r15, rax\n    mov rdi, r14\n    mov rdx, r15\n    call write_all\n    mov edi, 1\n    lea rsi, [buffer]\n    mov rdx, r15\n    call write_all\n    jmp .read\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Create a new output file",
+          "explanation": "Open with O_WRONLY | O_CREAT | O_EXCL and mode 0644. The exclusive flag refuses existing paths. Save the new descriptor in r14.",
+          "file": "examples/tee.asm",
+          "start_line": 5,
+          "end_line": 15,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 193                ; exclusive creation, unlike GNU tee truncation\n    mov edx, 420\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax"
+        },
+        {
+          "title": "Read the next shared chunk",
+          "explanation": "Read stdin into a fixed buffer. Negative counts fail and zero reaches cleanup. A positive count is how many bytes both destinations must receive.",
+          "file": "examples/tee.asm",
+          "start_line": 16,
+          "end_line": 23,
+          "code": ".read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close"
+        },
+        {
+          "title": "Reload pointers for the second output",
+          "explanation": "Keep the original count in r15. write_all advances rsi and consumes rdx, so reset both before writing the same chunk to stdout. Otherwise the second write could be empty or address the wrong bytes.",
+          "file": "examples/tee.asm",
+          "start_line": 24,
+          "end_line": 32,
+          "code": "    mov r15, rax\n    mov rdi, r14\n    mov rdx, r15\n    call write_all\n    mov edi, 1\n    lea rsi, [buffer]\n    mov rdx, r15\n    call write_all\n    jmp .read"
+        },
+        {
+          "title": "Check file cleanup",
+          "explanation": "Close the created descriptor and report failures. Existing files are protected, but a newly created partial file can remain after an earlier I/O error.",
+          "file": "examples/tee.asm",
+          "start_line": 33,
+          "end_line": 40,
+          "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "ls",
+      "title": "Decode kernel records",
+      "summary": "Walk variable-length directory entries.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "open(2)",
+        "getdents64(217)",
+        "write(1)",
+        "close(3)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "binary layouts",
+        "offsets",
+        "record iteration"
+      ],
+      "explanation": "The kernel returns packed linux_dirent64 records, not an array of names. d_reclen at byte 16 tells you where the next record begins. d_name starts at byte 19. Advance by the record size, never by strlen(name).",
+      "steps": [
+        "Open '.' or one directory with O_DIRECTORY.",
+        "Fetch batches of entries; validate record length and its end before advancing.",
+        "Skip names beginning with '.', print other names and continue until getdents64 returns zero."
+      ],
+      "build": "make",
+      "run": "./build/ls samples",
+      "expected": "message.txt\n",
+      "limits": "Unsorted, nonrecursive, one directory, no flags or metadata. Hidden names omitted. Newlines/control bytes in filenames are emitted literally; use trusted lab directories.",
+      "exercise": "Show hidden entries except '.' and '..'. Why would sorting require more memory?",
+      "source": "%include \"common.inc\"\nsection .rodata\ndot: db '.', 0\nsection .bss\nbuffer: resb 8192\nsection .text\nmain:\n    cmp r12, 2\n    ja usage\n    lea rdi, [dot]\n    cmp r12, 1\n    je .open\n    mov rdi, [r13 + 8]\n.open:\n    mov esi, 65536              ; O_RDONLY | O_DIRECTORY\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n.read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 8192\n    mov eax, SYS_getdents64\n    syscall\n    cmp rax, -4\n    je .read\n    test rax, rax\n    js fail\n    jz .close\n    lea r15, [buffer]\n    lea rbx, [r15 + rax]\n.entry:\n    ; linux_dirent64: d_reclen at +16 (u16), d_name at +19.\n    movzx ebp, word [r15 + 16]\n    cmp ebp, 20\n    jb fail\n    lea rax, [r15 + rbp]\n    cmp rax, rbx\n    ja fail\n    cmp byte [r15 + 19], '.'\n    je .skip\n    lea rsi, [r15 + 19]\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n.skip:\n    add r15, rbp\n    cmp r15, rbx\n    jb .entry\n    jmp .read\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Open a directory descriptor",
+          "explanation": "Choose '.' or one supplied pathname. O_DIRECTORY asks Linux to reject a nondirectory target. Keep the returned descriptor in r14 for every getdents64 call.",
+          "file": "examples/ls.asm",
+          "start_line": 7,
+          "end_line": 20,
+          "code": "main:\n    cmp r12, 2\n    ja usage\n    lea rdi, [dot]\n    cmp r12, 1\n    je .open\n    mov rdi, [r13 + 8]\n.open:\n    mov esi, 65536              ; O_RDONLY | O_DIRECTORY\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax"
+        },
+        {
+          "title": "Fetch a batch of binary records",
+          "explanation": "getdents64 fills up to 8192 bytes and returns the used count. Retry EINTR, stop at EOF, and compute the batch end pointer. Entries are not fixed-size array elements.",
+          "file": "examples/ls.asm",
+          "start_line": 21,
+          "end_line": 33,
+          "code": ".read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 8192\n    mov eax, SYS_getdents64\n    syscall\n    cmp rax, -4\n    je .read\n    test rax, rax\n    js fail\n    jz .close\n    lea r15, [buffer]\n    lea rbx, [r15 + rax]"
+        },
+        {
+          "title": "Decode one directory entry",
+          "explanation": "Read the unsigned record length at offset 16 and validate its minimum size and end. The name begins at byte 19. Skip dot-prefixed names; print other NUL-terminated names and LF.",
+          "file": "examples/ls.asm",
+          "start_line": 34,
+          "end_line": 50,
+          "code": ".entry:\n    ; linux_dirent64: d_reclen at +16 (u16), d_name at +19.\n    movzx ebp, word [r15 + 16]\n    cmp ebp, 20\n    jb fail\n    lea rax, [r15 + rbp]\n    cmp rax, rbx\n    ja fail\n    cmp byte [r15 + 19], '.'\n    je .skip\n    lea rsi, [r15 + 19]\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all"
+        },
+        {
+          "title": "Advance by record length",
+          "explanation": "Add d_reclen, not strlen(name), to the record pointer. Continue within this batch, then ask for another batch. Directory enumeration order is not sorted.",
+          "file": "examples/ls.asm",
+          "start_line": 51,
+          "end_line": 55,
+          "code": ".skip:\n    add r15, rbp\n    cmp r15, rbx\n    jb .entry\n    jmp .read"
+        },
+        {
+          "title": "Release the directory",
+          "explanation": "Close the descriptor, check for a negative result, then return zero. The full implementation contains no recursion or metadata lookup.",
+          "file": "examples/ls.asm",
+          "start_line": 56,
+          "end_line": 63,
+          "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "touch",
+      "title": "Create without truncating",
+      "summary": "Learn open flags and the process umask.",
+      "category": "Filesystem",
+      "level": "Beginner",
+      "syscalls": [
+        "open(2)",
+        "close(3)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "creation modes",
+        "umask",
+        "open flags"
+      ],
+      "explanation": "O_CREAT creates a missing file; O_WRONLY permits writing. Omitting O_TRUNC preserves existing content. The mode 0644 is filtered through the process umask; it is not an unconditional chmod.",
+      "steps": [
+        "Pass one path and flags value 65 to open.",
+        "Provide creation mode in rdx, even though no content is written.",
+        "Close the returned descriptor and check close errors."
+      ],
+      "build": "make",
+      "run": "./build/touch build/empty-note.txt",
+      "expected": "(no output; creates an empty file if absent)",
+      "limits": "Create-if-missing only. Unlike real touch, it does not update timestamps on existing files. Follows symlinks, no flags.",
+      "exercise": "Investigate utimensat and add a separate timestamp-updating lesson.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 65                 ; O_WRONLY | O_CREAT; never O_TRUNC\n    mov edx, 420                ; 0644, filtered by umask\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, rax\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Select nontruncating creation flags",
+          "explanation": "Accept one path. Flags 65 mean O_WRONLY | O_CREAT, deliberately excluding O_TRUNC. Creation mode 420 decimal is octal 0644 and is filtered by umask.",
+          "file": "examples/touch.asm",
+          "start_line": 3,
+          "end_line": 8,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 65                 ; O_WRONLY | O_CREAT; never O_TRUNC\n    mov edx, 420                ; 0644, filtered by umask"
+        },
+        {
+          "title": "Open and validate",
+          "explanation": "Ask Linux to create the file if missing or open it without erasing existing content. A negative result is an error, not a descriptor.",
+          "file": "examples/touch.asm",
+          "start_line": 9,
+          "end_line": 12,
+          "code": "    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Close without writing",
+          "explanation": "Pass the descriptor to close and check the result. No data is written. This intentionally does not implement timestamp updates for existing files.",
+          "file": "examples/touch.asm",
+          "start_line": 13,
+          "end_line": 19,
+          "code": "    mov rdi, rax\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "mkdir",
+      "title": "Create a directory",
+      "summary": "Make permissions concrete with a direct syscall.",
+      "category": "Filesystem",
+      "level": "Beginner",
+      "syscalls": [
+        "mkdir(83)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "pathnames",
+        "permissions",
+        "umask"
+      ],
+      "explanation": "mkdir takes a NUL-terminated pathname and permission bits. NASM's decimal 493 equals octal 0755. Parent directories must already exist, and the kernel rejects an existing path.",
+      "steps": [
+        "Validate exactly one pathname.",
+        "Pass the pathname address and mode 0755 to mkdir.",
+        "Check for negative errno before returning success."
+      ],
+      "build": "make",
+      "run": "./build/mkdir build/lesson-directory",
+      "expected": "(no output; creates build/lesson-directory)",
+      "limits": "One directory, no -p, no recursive creation or custom mode. Existing directories are errors.",
+      "exercise": "Compare resulting modes under umask 022 and 077 in a disposable directory.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 493                ; 0755, filtered by umask\n    mov eax, SYS_mkdir\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Pass a pathname and a mode",
+          "explanation": "Require one path. rdi points to it; rsi contains 493 decimal, octal 0755. umask can remove permission bits from a newly created directory.",
+          "file": "examples/mkdir.asm",
+          "start_line": 3,
+          "end_line": 7,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 493                ; 0755, filtered by umask"
+        },
+        {
+          "title": "Create or report failure",
+          "explanation": "Invoke mkdir, test the signed return value, and return success only for a nonnegative result. Missing parents and existing paths are errors; there is no -p behavior.",
+          "file": "examples/mkdir.asm",
+          "start_line": 8,
+          "end_line": 13,
+          "code": "    mov eax, SYS_mkdir\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "rmdir",
+      "title": "Remove only an empty directory",
+      "summary": "Let the filesystem enforce emptiness.",
+      "category": "Filesystem",
+      "level": "Beginner",
+      "syscalls": [
+        "rmdir(84)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "filesystem constraints",
+        "errors"
+      ],
+      "explanation": "rmdir removes a directory entry only when the target is an empty directory. The kernel performs that check; there is no need to list and then race with a separate delete operation.",
+      "steps": [
+        "Accept one literal path.",
+        "Invoke rmdir and inspect the signed return value.",
+        "Use a fresh empty directory for the exercise, not a real project path."
+      ],
+      "build": "make",
+      "run": "./build/mkdir build/remove-me && ./build/rmdir build/remove-me",
+      "expected": "(no output; the temporary directory is removed)",
+      "limits": "Destructive: one empty directory only. No recursion, flags or confirmation.",
+      "exercise": "Try a nonempty directory and inspect the errno with strace. Do not add recursive deletion yet.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov eax, SYS_rmdir\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Select one directory name",
+          "explanation": "Require exactly one literal pathname. Do not enumerate or delete its children: the emptiness check belongs to the kernel operation.",
+          "file": "examples/rmdir.asm",
+          "start_line": 3,
+          "end_line": 6,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]"
+        },
+        {
+          "title": "Ask Linux to remove an empty directory",
+          "explanation": "rmdir succeeds only for an empty directory the process is allowed to remove. A negative return is routed to the shared diagnostic. This is destructive, not a trash operation.",
+          "file": "examples/rmdir.asm",
+          "start_line": 7,
+          "end_line": 12,
+          "code": "    mov eax, SYS_rmdir\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "rm",
+      "title": "Unlink a name",
+      "summary": "Separate a pathname from an open file.",
+      "category": "Filesystem",
+      "level": "Beginner",
+      "syscalls": [
+        "unlink(87)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "directory entries",
+        "file lifetime",
+        "symlinks"
+      ],
+      "explanation": "unlink removes a name, not necessarily the file's storage immediately. Open descriptors can keep the inode alive. Unlinking a symlink removes the link itself, not its target.",
+      "steps": [
+        "Accept exactly one literal pathname.",
+        "Call unlink; directories are not supported.",
+        "Return failure when the path is absent instead of pretending it was removed."
+      ],
+      "build": "make",
+      "run": "./build/touch build/delete-me.txt && ./build/rm build/delete-me.txt",
+      "expected": "(no output; the temporary file is unlinked)",
+      "limits": "Destructive, no confirmation or trash. One path, no -f or recursion. Never use important files.",
+      "exercise": "Hold a file descriptor open in another process, unlink the file, and observe that it remains readable.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov eax, SYS_unlink\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Select one name to unlink",
+          "explanation": "Put the single supplied pathname in rdi. No flags, recursion or confirmation are implemented, so use only a disposable lab file.",
+          "file": "examples/rm.asm",
+          "start_line": 3,
+          "end_line": 6,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]"
+        },
+        {
+          "title": "Remove the directory entry",
+          "explanation": "unlink removes a name. An open descriptor or another hard link can keep the file alive. A symlink itself is removed rather than following its target; directories fail.",
+          "file": "examples/rm.asm",
+          "start_line": 7,
+          "end_line": 12,
+          "code": "    mov eax, SYS_unlink\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "cp",
+      "title": "Own two descriptors",
+      "summary": "Copy chunks into a newly created destination.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "open(2)",
+        "read(0)",
+        "write(1)",
+        "close(3)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "descriptor lifetime",
+        "exclusive creation",
+        "streaming"
+      ],
+      "explanation": "Keep the source and destination descriptors in r14 and r15. O_EXCL together with O_CREAT atomically refuses an existing destination, including the source itself. This avoids destructive truncation in the educational version.",
+      "steps": [
+        "Open the source read-only, then create the destination exclusively.",
+        "Loop over reads and write_all until EOF; memory use stays constant.",
+        "Close both descriptors. On failure the process exits, closing remaining descriptors automatically."
+      ],
+      "build": "make",
+      "run": "./build/cp samples/message.txt build/message-copy.txt",
+      "expected": "(no output; a new byte-for-byte copy is created)",
+      "limits": "One source, one new destination; no overwrite, directories, metadata preservation, sparse-file optimization or rollback. Partial new files may remain after failure.",
+      "exercise": "Explain why checking destination existence before opening it would introduce a race.",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    xor esi, esi\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n    mov rdi, [r13 + 16]\n    mov esi, 193                ; O_WRONLY | O_CREAT | O_EXCL: no overwrite\n    mov edx, 420\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r15, rax\n.read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close\n    mov rdi, r15\n    mov rdx, rax\n    call write_all\n    jmp .read\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, r15\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Open the source",
+          "explanation": "Require two paths, open the source read-only and keep its descriptor in r14. It remains valid while the destination is opened.",
+          "file": "examples/cp.asm",
+          "start_line": 5,
+          "end_line": 14,
+          "code": "main:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    xor esi, esi\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax"
+        },
+        {
+          "title": "Create without overwriting",
+          "explanation": "O_CREAT | O_EXCL atomically refuses an existing destination, even if it is the source. Save the new descriptor in r15. Checking existence in a separate syscall would create a race.",
+          "file": "examples/cp.asm",
+          "start_line": 15,
+          "end_line": 22,
+          "code": "    mov rdi, [r13 + 16]\n    mov esi, 193                ; O_WRONLY | O_CREAT | O_EXCL: no overwrite\n    mov edx, 420\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r15, rax"
+        },
+        {
+          "title": "Copy with constant memory",
+          "explanation": "Repeatedly read source chunks and write exactly their positive lengths to the destination. write_all handles short writes. EOF leads to cleanup rather than an extra empty write.",
+          "file": "examples/cp.asm",
+          "start_line": 23,
+          "end_line": 34,
+          "code": ".read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close\n    mov rdi, r15\n    mov rdx, rax\n    call write_all\n    jmp .read"
+        },
+        {
+          "title": "Close both owned descriptors",
+          "explanation": "Check each close operation before reporting success. On earlier failure, process exit releases descriptors, but a partially created destination can remain.",
+          "file": "examples/cp.asm",
+          "start_line": 35,
+          "end_line": 47,
+          "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, r15\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "mv",
+      "title": "Rename is not copy-and-delete",
+      "summary": "Move a name within a filesystem.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "rename(82)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "atomic rename",
+        "filesystems",
+        "replacement"
+      ],
+      "explanation": "rename changes directory entries without copying file contents. Within a filesystem it provides atomic name replacement. Across filesystems it fails with EXDEV; a complete mv would need an explicitly designed copy-and-remove fallback.",
+      "steps": [
+        "Read oldpath and newpath from argv.",
+        "Pass both pointers to rename.",
+        "Treat all negative returns as failures; never silently copy or delete."
+      ],
+      "build": "make",
+      "run": "./build/cp samples/message.txt build/move-source.txt && ./build/mv build/move-source.txt build/moved-note.txt",
+      "expected": "(no output; the copied file now has its new name)",
+      "limits": "Destructive: rename CAN replace an existing destination. Same filesystem only, two literal paths, no flags or GNU move-into-directory behavior.",
+      "exercise": "Study renameat2 with RENAME_NOREPLACE to implement an explicit no-overwrite variant.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    mov rsi, [r13 + 16]\n    mov eax, SYS_rename\n    syscall                     ; same filesystem only; CAN replace a destination\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Pass the old and new names",
+          "explanation": "Require two paths and load their pointers into the first two syscall argument registers. Unlike cp, the command does not open or read file contents.",
+          "file": "examples/mv.asm",
+          "start_line": 3,
+          "end_line": 7,
+          "code": "main:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    mov rsi, [r13 + 16]"
+        },
+        {
+          "title": "Rename within one filesystem",
+          "explanation": "rename changes directory entries atomically within one filesystem and CAN replace an existing destination. EXDEV is reported as failure; there is no copy-and-delete fallback.",
+          "file": "examples/mv.asm",
+          "start_line": 8,
+          "end_line": 13,
+          "code": "    mov eax, SYS_rename\n    syscall                     ; same filesystem only; CAN replace a destination\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "env",
+      "title": "Read the inherited environment",
+      "summary": "Discover data passed before your first instruction.",
+      "category": "System",
+      "level": "Beginner",
+      "syscalls": [
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "initial stack",
+        "envp",
+        "pointer arrays"
+      ],
+      "explanation": "The environment is already on the entry stack. Starting from argv, skip argc pointers plus its NULL terminator to reach envp. Each element points to a NUL-terminated NAME=value string; a NULL pointer ends the array.",
+      "steps": [
+        "Compute envp as argv + argc*8 + 8.",
+        "Measure and print each environment string.",
+        "Advance one pointer at a time until NULL; no getenv or libc is involved."
+      ],
+      "build": "make",
+      "run": "env -i LESSON=assembly ./build/env",
+      "expected": "LESSON=assembly\n",
+      "limits": "Print-only; no variable assignment or command execution. Your real environment may contain secrets: do not share its output.",
+      "exercise": "Implement printenv NAME by matching the bytes before '='.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea r14, [r13 + r12*8 + 8]  ; skip argv and its terminating NULL\n.next:\n    mov rsi, [r14]\n    test rsi, rsi\n    jz .done\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    add r14, 8\n    jmp .next\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Find envp on the entry stack",
+          "explanation": "argv contains argc eight-byte pointers followed by a NULL pointer. Advance by argc*8 + 8 from r13 to reach the environment pointer array.",
+          "file": "examples/env.asm",
+          "start_line": 3,
+          "end_line": 6,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    lea r14, [r13 + r12*8 + 8]  ; skip argv and its terminating NULL"
+        },
+        {
+          "title": "Print the pointed-to string",
+          "explanation": "A NULL pointer ends envp. Otherwise strlen measures the NAME=value string, and two writes print it plus LF. Environment output may contain secrets.",
+          "file": "examples/env.asm",
+          "start_line": 7,
+          "end_line": 16,
+          "code": ".next:\n    mov rsi, [r14]\n    test rsi, rsi\n    jz .done\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all"
+        },
+        {
+          "title": "Advance one pointer",
+          "explanation": "Add eight, not the string's length, because r14 points into an array of addresses. Repeat until NULL, then return zero.",
+          "file": "examples/env.asm",
+          "start_line": 17,
+          "end_line": 21,
+          "code": "    add r14, 8\n    jmp .next\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "uname",
+      "title": "Read a kernel structure",
+      "summary": "Inspect fixed-width fields in struct utsname.",
+      "category": "System",
+      "level": "Beginner",
+      "syscalls": [
+        "uname(63)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "struct layout",
+        "kernel metadata"
+      ],
+      "explanation": "Linux's utsname has six 65-byte fields. Reserve all 390 bytes even when you only print the first field. Allocating merely enough for 'Linux' would let the kernel overwrite adjacent memory.",
+      "steps": [
+        "Reserve the complete syscall output structure.",
+        "Call uname with its address.",
+        "Print sysname, the first NUL-terminated field."
+      ],
+      "build": "make",
+      "run": "./build/uname",
+      "expected": "Linux\n",
+      "limits": "System name only, no flags or -a. These offsets are for the Linux ABI used here.",
+      "exercise": "Print machine at offset 260. Compare it in an emulated x86-64 container and on its host.",
+      "source": "%include \"common.inc\"\nsection .bss\nuts: resb 390\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail\n    lea rsi, [uts]              ; six 65-byte fields; first is sysname\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Allocate and fill a kernel structure",
+          "explanation": "The file reserves the full 390-byte Linux utsname structure before main. Pass its address to uname, then reject negative syscall results before reading fields.",
+          "file": "examples/uname.asm",
+          "start_line": 5,
+          "end_line": 12,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Select a fixed field offset",
+          "explanation": "uname points to the first field, sysname; hostname adds 65 to select nodename. strlen measures the chosen field's NUL-terminated bytes. These offsets are ABI-specific.",
+          "file": "examples/uname.asm",
+          "start_line": 13,
+          "end_line": 16,
+          "code": "    lea rsi, [uts]              ; six 65-byte fields; first is sysname\n    call strlen\n    mov edi, 1\n    call write_all"
+        },
+        {
+          "title": "Write a line terminator",
+          "explanation": "After writing the field, add LF and return zero. No DNS lookup, hostname mutation or user-space name database is involved.",
+          "file": "examples/uname.asm",
+          "start_line": 17,
+          "end_line": 21,
+          "code": "    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "hostname",
+      "title": "Reuse a structure, change an offset",
+      "summary": "Print the nodename from uname.",
+      "category": "System",
+      "level": "Beginner",
+      "syscalls": [
+        "uname(63)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "field offsets",
+        "namespaces"
+      ],
+      "explanation": "The same uname syscall can answer a different question. nodename starts 65 bytes after sysname. A container or UTS namespace can expose a different hostname from the physical host.",
+      "steps": [
+        "Allocate the full utsname buffer.",
+        "Fill it with uname.",
+        "Add 65 to the base address and print that string."
+      ],
+      "build": "make",
+      "run": "./build/hostname",
+      "expected": "<current UTS nodename>\n",
+      "limits": "Read-only hostname display, no DNS lookup or hostname changes.",
+      "exercise": "Explain why hostname and a machine's public DNS name do not have to match.",
+      "source": "%include \"common.inc\"\nsection .bss\nuts: resb 390\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail\n    lea rsi, [uts + 65]         ; nodename, not sysname\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Allocate and fill a kernel structure",
+          "explanation": "The file reserves the full 390-byte Linux utsname structure before main. Pass its address to uname, then reject negative syscall results before reading fields.",
+          "file": "examples/hostname.asm",
+          "start_line": 5,
+          "end_line": 12,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Select a fixed field offset",
+          "explanation": "uname points to the first field, sysname; hostname adds 65 to select nodename. strlen measures the chosen field's NUL-terminated bytes. These offsets are ABI-specific.",
+          "file": "examples/hostname.asm",
+          "start_line": 13,
+          "end_line": 16,
+          "code": "    lea rsi, [uts + 65]         ; nodename, not sysname\n    call strlen\n    mov edi, 1\n    call write_all"
+        },
+        {
+          "title": "Write a line terminator",
+          "explanation": "After writing the field, add LF and return zero. No DNS lookup, hostname mutation or user-space name database is involved.",
+          "file": "examples/hostname.asm",
+          "start_line": 17,
+          "end_line": 21,
+          "code": "    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "id",
+      "title": "Identity without a name database",
+      "summary": "Convert the real numeric user ID into decimal.",
+      "category": "System",
+      "level": "Beginner",
+      "syscalls": [
+        "getuid(102)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "UID",
+        "decimal conversion",
+        "identity"
+      ],
+      "explanation": "getuid returns the calling process's real UID. Turning that number into a username would require a separate user-database mechanism; the kernel syscall itself does not return a name.",
+      "steps": [
+        "Call getuid without arguments.",
+        "Pass its unsigned result to print_uint.",
+        "Trace division remainders into ASCII digits."
+      ],
+      "build": "make",
+      "run": "./build/id",
+      "expected": "<real numeric UID, for example 1000>\n",
+      "limits": "Equivalent to the numeric real UID only, not full GNU id output. No groups, names, flags or effective UID.",
+      "exercise": "Add geteuid and explain when real and effective IDs can differ without changing privileges.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    mov eax, SYS_getuid\n    syscall\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Validate the simplified interface",
+          "explanation": "This version accepts no arguments and prints only a numeric real UID. It does not attempt username, group or effective-UID lookup.",
+          "file": "examples/id.asm",
+          "start_line": 3,
+          "end_line": 5,
+          "code": "main:\n    cmp r12, 1\n    jne usage"
+        },
+        {
+          "title": "Read the real UID",
+          "explanation": "getuid needs no arguments and returns a numeric identifier directly in rax. The kernel does not return a username string.",
+          "file": "examples/id.asm",
+          "start_line": 6,
+          "end_line": 7,
+          "code": "    mov eax, SYS_getuid\n    syscall"
+        },
+        {
+          "title": "Format the identifier",
+          "explanation": "print_uint converts the unsigned integer into ASCII decimal and writes LF. Return zero after successful output; inspect that helper in Shared runtime for its division loop.",
+          "file": "examples/id.asm",
+          "start_line": 8,
+          "end_line": 10,
+          "code": "    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "sleep",
+      "title": "Wait without busy-spinning",
+      "summary": "Parse seconds and handle an interrupted syscall.",
+      "category": "Processes",
+      "level": "Intermediate",
+      "syscalls": [
+        "nanosleep(35)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "timespec",
+        "EINTR",
+        "decimal parsing"
+      ],
+      "explanation": "A timespec holds signed 64-bit seconds and nanoseconds. nanosleep blocks rather than burning CPU. If interrupted by a handled signal, the kernel supplies remaining time; copy it back and retry.",
+      "steps": [
+        "Reject empty, negative, fractional or nondecimal arguments; cap seconds at 86400.",
+        "Accumulate decimal digits into rax and store seconds in a zero-initialized timespec.",
+        "On -EINTR copy both remaining fields before retrying; other negative results fail."
+      ],
+      "build": "make",
+      "run": "./build/sleep 1",
+      "expected": "(no output; waits approximately one second)",
+      "limits": "One integer from 0 to 86400; no suffixes, fractions or multiple durations. Default terminating signals still terminate the process.",
+      "exercise": "Add millisecond input while keeping tv_nsec below one billion.",
+      "source": "%include \"common.inc\"\nsection .bss\nrequest: resq 2\nremaining: resq 2\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], 0\n    je usage\n    xor eax, eax\n.digit:\n    movzx edx, byte [rsi]\n    test dl, dl\n    jz .wait\n    sub edx, '0'\n    cmp edx, 9\n    ja usage\n    imul rax, 10\n    add rax, rdx\n    cmp rax, 86400              ; bound arithmetic and accidental long sleeps\n    ja usage\n    inc rsi\n    jmp .digit\n.wait:\n    mov [request], rax\n.retry:\n    lea rdi, [request]\n    lea rsi, [remaining]\n    mov eax, SYS_nanosleep\n    syscall\n    cmp rax, -4\n    je .interrupted\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n.interrupted:\n    mov rax, [remaining]\n    mov [request], rax\n    mov rax, [remaining + 8]\n    mov [request + 8], rax\n    jmp .retry\n",
+      "parts": [
+        {
+          "title": "Require a nonempty duration",
+          "explanation": "Require one argument and reject an empty string. Start the numeric accumulator at zero. The timespec buffers in .bss begin fully zeroed.",
+          "file": "examples/sleep.asm",
+          "start_line": 6,
+          "end_line": 12,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], 0\n    je usage\n    xor eax, eax"
+        },
+        {
+          "title": "Parse bounded decimal seconds",
+          "explanation": "Subtract ASCII '0', reject values above nine, multiply the accumulator by ten and add the digit. Check the 86400-second cap after each digit so arithmetic stays bounded.",
+          "file": "examples/sleep.asm",
+          "start_line": 13,
+          "end_line": 25,
+          "code": ".digit:\n    movzx edx, byte [rsi]\n    test dl, dl\n    jz .wait\n    sub edx, '0'\n    cmp edx, 9\n    ja usage\n    imul rax, 10\n    add rax, rdx\n    cmp rax, 86400              ; bound arithmetic and accidental long sleeps\n    ja usage\n    inc rsi\n    jmp .digit"
+        },
+        {
+          "title": "Block in nanosleep",
+          "explanation": "Store seconds in the request's first eight bytes; nanoseconds stay zero initially. Pass a remaining-time buffer. Retry only EINTR; reject other negative results.",
+          "file": "examples/sleep.asm",
+          "start_line": 26,
+          "end_line": 38,
+          "code": ".wait:\n    mov [request], rax\n.retry:\n    lea rdi, [request]\n    lea rsi, [remaining]\n    mov eax, SYS_nanosleep\n    syscall\n    cmp rax, -4\n    je .interrupted\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        },
+        {
+          "title": "Resume only the remaining time",
+          "explanation": "Copy both seconds and nanoseconds from remaining into request, then retry. Restarting the original full duration after every handled signal would oversleep.",
+          "file": "examples/sleep.asm",
+          "start_line": 39,
+          "end_line": 44,
+          "code": ".interrupted:\n    mov rax, [remaining]\n    mov [request], rax\n    mov rax, [remaining + 8]\n    mov [request + 8], rax\n    jmp .retry"
+        }
+      ]
+    },
+    {
+      "id": "clear",
+      "title": "A terminal interprets bytes",
+      "summary": "Emit ANSI screen-control sequences.",
+      "category": "Output",
+      "level": "Beginner",
+      "syscalls": [
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "escape sequences",
+        "terminal vs shell"
+      ],
+      "explanation": "clear does not ask the kernel to erase a screen. It writes ESC[2J and ESC[H. A compatible terminal interprets them as erase-display and cursor-home; redirecting stdout instead records those literal bytes.",
+      "steps": [
+        "Store ESC as byte 27 in read-only memory.",
+        "Compute the sequence length at assembly time with $ - sequence.",
+        "Write the sequence to stdout with no additional newline."
+      ],
+      "build": "make",
+      "run": "./build/clear",
+      "expected": "(the ANSI-compatible terminal display clears and the cursor moves home)",
+      "limits": "ANSI terminals only; no terminfo lookup, scrollback clearing or terminal capability negotiation.",
+      "exercise": "Redirect output to a lab file and inspect the bytes with od -An -tx1.",
+      "source": "%include \"common.inc\"\nsection .rodata\nsequence: db 27, '[2J', 27, '[H'\nsequence_len equ $ - sequence\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rsi, [sequence]\n    mov edx, sequence_len\n    mov edi, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Encode terminal instructions as bytes",
+          "explanation": "ESC is byte 27. The two literal sequences erase the display and move the cursor home. NASM computes their byte count with $ - sequence during assembly.",
+          "file": "examples/clear.asm",
+          "start_line": 3,
+          "end_line": 4,
+          "code": "sequence: db 27, '[2J', 27, '[H'\nsequence_len equ $ - sequence"
+        },
+        {
+          "title": "Prepare a normal write",
+          "explanation": "Require no arguments, load the sequence address into rsi and its compile-time length into rdx. There is no special kernel screen-erasing syscall here.",
+          "file": "examples/clear.asm",
+          "start_line": 6,
+          "end_line": 10,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    lea rsi, [sequence]\n    mov edx, sequence_len"
+        },
+        {
+          "title": "Let the terminal interpret stdout",
+          "explanation": "Write to descriptor one and return zero. A compatible terminal interprets the bytes; redirecting stdout records them literally instead of clearing a screen.",
+          "file": "examples/clear.asm",
+          "start_line": 11,
+          "end_line": 14,
+          "code": "    mov edi, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "printenv",
+      "title": "Find one inherited value",
+      "summary": "Match an environment name without libc.",
+      "category": "System",
+      "level": "Intermediate",
+      "syscalls": [
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "envp",
+        "prefix matching",
+        "separators"
+      ],
+      "explanation": "Environment strings have the form NAME=value. Comparing only a prefix is not enough: PATH must not match PATH_EXTRA. Require an equals sign immediately after the requested name, then print the suffix.",
+      "steps": [
+        "Locate envp after argv and its NULL terminator.",
+        "Compare the requested bytes and check the '=' separator.",
+        "Print the value, including an empty value; return 1 if no entry exists."
+      ],
+      "build": "make",
+      "run": "env -i LESSON=assembly ./build/printenv LESSON",
+      "expected": "assembly\n",
+      "limits": "One nonempty literal name, no flags or command execution. Missing names return 1 without a diagnostic. Environment values may contain secrets.",
+      "exercise": "Add support for multiple names and decide how to combine their exit statuses.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    test rdx, rdx\n    jz usage\n    mov rbp, rdx\n    lea r14, [r13 + r12*8 + 8]\n.entry:\n    mov r15, [r14]\n    test r15, r15\n    jz .absent\n    mov rsi, [r13 + 8]\n    xor r8d, r8d\n.compare:\n    cmp r8, rbp\n    je .separator\n    mov al, [r15 + r8]\n    cmp al, [rsi + r8]\n    jne .next\n    inc r8\n    jmp .compare\n.separator:\n    cmp byte [r15 + rbp], '='\n    jne .next\n    lea rsi, [r15 + rbp + 1]\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n.next:\n    add r14, 8\n    jmp .entry\n.absent:\n    mov eax, 1\n    ret\n",
+      "parts": [
+        {
+          "title": "Locate the environment array",
+          "explanation": "Measure the nonempty requested name into rbp. Compute envp after argv and its NULL terminator, just as in env.",
+          "file": "examples/printenv.asm",
+          "start_line": 3,
+          "end_line": 11,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    test rdx, rdx\n    jz usage\n    mov rbp, rdx\n    lea r14, [r13 + r12*8 + 8]"
+        },
+        {
+          "title": "Compare a candidate name",
+          "explanation": "Fetch an environment pointer or stop on NULL. Compare each requested byte; a mismatch advances to the next pointer. Matching a prefix alone is not sufficient.",
+          "file": "examples/printenv.asm",
+          "start_line": 12,
+          "end_line": 25,
+          "code": ".entry:\n    mov r15, [r14]\n    test r15, r15\n    jz .absent\n    mov rsi, [r13 + 8]\n    xor r8d, r8d\n.compare:\n    cmp r8, rbp\n    je .separator\n    mov al, [r15 + r8]\n    cmp al, [rsi + r8]\n    jne .next\n    inc r8\n    jmp .compare"
+        },
+        {
+          "title": "Require '=' and print the value",
+          "explanation": "Check the byte immediately after the name. Only '=' establishes an exact key match. Skip that separator, measure the value and print it; empty values still produce LF.",
+          "file": "examples/printenv.asm",
+          "start_line": 26,
+          "end_line": 37,
+          "code": ".separator:\n    cmp byte [r15 + rbp], '='\n    jne .next\n    lea rsi, [r15 + rbp + 1]\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        },
+        {
+          "title": "Continue or report absence",
+          "explanation": "Advance envp by eight bytes and retry. Exhausting the array returns one without a diagnostic because absence is a normal lookup result.",
+          "file": "examples/printenv.asm",
+          "start_line": 38,
+          "end_line": 43,
+          "code": ".next:\n    add r14, 8\n    jmp .entry\n.absent:\n    mov eax, 1\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "arch",
+      "title": "Choose another kernel field",
+      "summary": "Read the machine field from struct utsname.",
+      "category": "System",
+      "level": "Beginner",
+      "syscalls": [
+        "uname(63)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "field offsets",
+        "architecture",
+        "emulation"
+      ],
+      "explanation": "arch reuses uname, but prints machine at byte offset 260. The value describes the architecture exposed to the process, which can differ from the physical CPU when using emulation.",
+      "steps": [
+        "Reserve the complete 390-byte utsname structure.",
+        "Add four 65-byte fields to reach machine.",
+        "Print the NUL-terminated field and a line feed."
+      ],
+      "build": "make",
+      "run": "./build/arch",
+      "expected": "x86_64\n",
+      "limits": "No arguments or flags. The result is the process-visible Linux machine field, not hardware detection.",
+      "exercise": "Compare arch, uname -m and the host's architecture outside an amd64 container.",
+      "source": "%include \"common.inc\"\nsection .bss\nuts: resb 390\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail\n.machine:\n    lea rsi, [uts + 260]        ; fifth 65-byte field: machine\n    call strlen\n    mov edi, 1\n    call write_all\n.finish:\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Fill the complete uname structure",
+          "explanation": "Reserve all six 65-byte fields, not just space for the expected machine string. Invoke uname and inspect the signed result.",
+          "file": "examples/arch.asm",
+          "start_line": 5,
+          "end_line": 12,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Address the machine field",
+          "explanation": "Four fields precede machine, so its address is base + 4*65, or 260. Measure and write that NUL-terminated field.",
+          "file": "examples/arch.asm",
+          "start_line": 13,
+          "end_line": 17,
+          "code": ".machine:\n    lea rsi, [uts + 260]        ; fifth 65-byte field: machine\n    call strlen\n    mov edi, 1\n    call write_all"
+        },
+        {
+          "title": "Complete the output line",
+          "explanation": "Append LF and return success. Under emulation the process-visible machine field can differ from the physical host architecture.",
+          "file": "examples/arch.asm",
+          "start_line": 18,
+          "end_line": 23,
+          "code": ".finish:\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "date",
+      "title": "Time as an integer",
+      "summary": "Print Unix epoch seconds before formatting calendars.",
+      "category": "System",
+      "level": "Beginner",
+      "syscalls": [
+        "time(201)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "epoch",
+        "NULL pointers",
+        "wall clock"
+      ],
+      "explanation": "Linux time(NULL) returns seconds since the Unix epoch directly in rax. Human calendar formatting would require timezone and calendar rules; this lesson keeps the raw representation visible.",
+      "steps": [
+        "Validate that no arguments were supplied.",
+        "Pass a NULL destination pointer and invoke time.",
+        "Convert the nonnegative seconds count to decimal with print_uint."
+      ],
+      "build": "make",
+      "run": "./build/date",
+      "expected": "<current Unix epoch seconds>\n",
+      "limits": "Equivalent in intent to date +%s only. No flags, timezone conversion, nanoseconds or clock setting. Assumes a nonnegative epoch time.",
+      "exercise": "Use clock_gettime to inspect nanoseconds and compare realtime with a monotonic clock.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n.clock:\n    xor edi, edi               ; NULL: return seconds without writing through a pointer\n    mov eax, SYS_time\n    syscall\n    test rax, rax\n    js fail\n.display:\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Keep the interface explicit",
+          "explanation": "Accept no formatting strings or flags. This date lesson intentionally prints epoch seconds, not a human calendar.",
+          "file": "examples/date.asm",
+          "start_line": 3,
+          "end_line": 5,
+          "code": "main:\n    cmp r12, 1\n    jne usage"
+        },
+        {
+          "title": "Read wall-clock seconds",
+          "explanation": "Set rdi to NULL so time returns its value only in rax. Invoke syscall 201 and reject a negative result in this nonnegative-epoch teaching version.",
+          "file": "examples/date.asm",
+          "start_line": 6,
+          "end_line": 11,
+          "code": ".clock:\n    xor edi, edi               ; NULL: return seconds without writing through a pointer\n    mov eax, SYS_time\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Print the raw representation",
+          "explanation": "Send the integer to print_uint. Calendar, locale and timezone formatting would be separate user-space logic, not something write or time adds automatically.",
+          "file": "examples/date.asm",
+          "start_line": 12,
+          "end_line": 15,
+          "code": ".display:\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "uptime",
+      "title": "Read time since boot",
+      "summary": "Extract the first field of Linux sysinfo.",
+      "category": "System",
+      "level": "Beginner",
+      "syscalls": [
+        "sysinfo(99)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "struct layout",
+        "uptime",
+        "kernel data"
+      ],
+      "explanation": "sysinfo fills a complete Linux x86-64 structure. Its first signed long is uptime in seconds. Reserve all 112 bytes even though only the first eight are printed.",
+      "steps": [
+        "Reserve the full ABI-defined structure.",
+        "Give its address to sysinfo and check the result.",
+        "Load the uptime field and print its decimal value."
+      ],
+      "build": "make",
+      "run": "./build/uptime",
+      "expected": "<seconds since boot>\n",
+      "limits": "Uptime seconds only, not load averages, users or a formatted duration. Uses the kernel's process-visible uptime.",
+      "exercise": "Convert seconds into days, hours and minutes using integer quotient and remainder.",
+      "source": "%include \"common.inc\"\nsection .bss\ninfo: resb 112\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n.query:\n    lea rdi, [info]\n    mov eax, SYS_sysinfo\n    syscall\n    test rax, rax\n    js fail\n.display:\n    mov rax, [info]            ; first signed long: seconds since boot\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Choose a read-only query",
+          "explanation": "Require no arguments. The sysinfo buffer is the full 112-byte Linux x86-64 layout, even though only its first field is used.",
+          "file": "examples/uptime.asm",
+          "start_line": 5,
+          "end_line": 7,
+          "code": "main:\n    cmp r12, 1\n    jne usage"
+        },
+        {
+          "title": "Let Linux fill the structure",
+          "explanation": "Pass the buffer address to sysinfo and check rax for failure before accessing it. The syscall writes several fields at once.",
+          "file": "examples/uptime.asm",
+          "start_line": 8,
+          "end_line": 13,
+          "code": ".query:\n    lea rdi, [info]\n    mov eax, SYS_sysinfo\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Load the first field",
+          "explanation": "The first eight bytes hold uptime seconds. Load them into rax and print the number, without pretending to provide load averages or a formatted duration.",
+          "file": "examples/uptime.asm",
+          "start_line": 14,
+          "end_line": 18,
+          "code": ".display:\n    mov rax, [info]            ; first signed long: seconds since boot\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "readlink",
+      "title": "A string without a terminator",
+      "summary": "Read the literal target of a symbolic link.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "readlink(89)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "symlinks",
+        "length-delimited strings",
+        "truncation"
+      ],
+      "explanation": "Unlike many string APIs, readlink does not append NUL. The returned count is the only valid length. A full buffer can mean truncation, so this version refuses it instead of printing a misleading target.",
+      "steps": [
+        "Pass the link path, output buffer and capacity to readlink.",
+        "Reject errors and a result equal to the full 4096-byte capacity.",
+        "Write exactly the returned bytes, then add a newline."
+      ],
+      "build": "make",
+      "run": "ln -s message.txt build/example-link && ./build/readlink build/example-link",
+      "expected": "message.txt\n",
+      "limits": "One symlink, no flags or canonicalization. Prints a relative target literally, even if dangling. Refuses a full buffer; the example recipe creates a new symlink.",
+      "exercise": "Compare reading a link's text with resolving it through each parent directory.",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    lea rsi, [buffer]\n    mov edx, 4096\n    mov eax, SYS_readlink\n    syscall\n.length:\n    test rax, rax\n    js fail\n    cmp rax, 4096              ; full buffer could mean truncation\n    jae fail\n    mov rdx, rax\n    mov edi, 1\n    call write_all\n.finish:\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Supply pointer and capacity",
+          "explanation": "Pass the path in rdi, destination in rsi and capacity in rdx. Unlike open, readlink does not return a file descriptor.",
+          "file": "examples/readlink.asm",
+          "start_line": 5,
+          "end_line": 12,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    lea rsi, [buffer]\n    mov edx, 4096\n    mov eax, SYS_readlink\n    syscall"
+        },
+        {
+          "title": "Trust the count, not a terminator",
+          "explanation": "A negative return is failure. A full buffer is rejected because it might be truncated. Write only the returned count; readlink does not add NUL.",
+          "file": "examples/readlink.asm",
+          "start_line": 13,
+          "end_line": 20,
+          "code": ".length:\n    test rax, rax\n    js fail\n    cmp rax, 4096              ; full buffer could mean truncation\n    jae fail\n    mov rdx, rax\n    mov edi, 1\n    call write_all"
+        },
+        {
+          "title": "Leave resolution to another operation",
+          "explanation": "Append LF and return zero. A relative or dangling target remains literal link text; this command does not walk the filesystem to canonicalize it.",
+          "file": "examples/readlink.asm",
+          "start_line": 21,
+          "end_line": 26,
+          "code": ".finish:\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "link",
+      "title": "Two names, one inode",
+      "summary": "Create a hard link with one kernel call.",
+      "category": "Filesystem",
+      "level": "Beginner",
+      "syscalls": [
+        "link(86)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "hard links",
+        "inodes",
+        "filesystems"
+      ],
+      "explanation": "A hard link creates another name for the same underlying file. It is not a copy and does not store a target pathname like a symlink. Both names share content until one is unlinked.",
+      "steps": [
+        "Accept an existing source and a new destination name.",
+        "Pass both pointers to link.",
+        "Report errors such as an existing destination or a cross-filesystem target."
+      ],
+      "build": "make",
+      "run": "./build/cp samples/message.txt build/link-source.txt && ./build/link build/link-source.txt build/hard-note.txt",
+      "expected": "(no output; two names now refer to the copied file)",
+      "limits": "One source and one new hard-link name, same filesystem. No directory links or flags. Later content changes through either name affect the same file.",
+      "exercise": "Compare inode numbers with system stat, then unlink one name and read the other.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n.paths:\n    mov rdi, [r13 + 8]\n    mov rsi, [r13 + 16]\n    mov eax, SYS_link\n    syscall\n.result:\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Require two pathnames",
+          "explanation": "The source must exist and the destination must be a new name. This is a hard-link lesson, not a symbolic-link or copy operation.",
+          "file": "examples/link.asm",
+          "start_line": 3,
+          "end_line": 5,
+          "code": "main:\n    cmp r12, 3\n    jne usage"
+        },
+        {
+          "title": "Create the second name",
+          "explanation": "Place the two path pointers in rdi and rsi and invoke link. The kernel checks filesystem and permission constraints.",
+          "file": "examples/link.asm",
+          "start_line": 6,
+          "end_line": 10,
+          "code": ".paths:\n    mov rdi, [r13 + 8]\n    mov rsi, [r13 + 16]\n    mov eax, SYS_link\n    syscall"
+        },
+        {
+          "title": "Preserve failure semantics",
+          "explanation": "Check the signed result. On success both names refer to the same inode, so later content or permission changes affect the same underlying file.",
+          "file": "examples/link.asm",
+          "start_line": 11,
+          "end_line": 15,
+          "code": ".result:\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "chmod",
+      "title": "Parse permission bits",
+      "summary": "Translate three octal digits into a mode.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "chmod(90)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "octal parsing",
+        "bit shifts",
+        "permissions"
+      ],
+      "explanation": "Each octal digit holds three permission bits. Shift the accumulated mode left by three, then add the next digit. Reject 8 and 9 before calling chmod so malformed input never becomes a different permission value.",
+      "steps": [
+        "Require exactly three mode digits and one path.",
+        "Validate and accumulate digits in base eight.",
+        "Apply the mode to the path and check the signed result."
+      ],
+      "build": "make",
+      "run": "./build/touch build/permission-note.txt && ./build/chmod 600 build/permission-note.txt",
+      "expected": "(no output; the lab file becomes readable/writable by its owner)",
+      "limits": "Modifies permissions. Exactly three octal digits 000..777; no symbolic modes, special bits, recursion or flags. Follows symlinks.",
+      "exercise": "Explain why mode 640 means owner read/write, group read, and no permissions for others.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    cmp rdx, 3\n    jne usage\n    xor r14d, r14d\n    xor r8d, r8d\n.digit:\n    movzx eax, byte [rsi + r8]\n    sub eax, '0'\n    cmp eax, 7\n    ja usage\n    shl r14d, 3                ; multiply octal accumulator by eight\n    add r14d, eax\n    inc r8\n    cmp r8, 3\n    jb .digit\n.apply:\n    mov rdi, [r13 + 16]\n    mov rsi, r14\n    mov eax, SYS_chmod\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Validate a three-digit mode",
+          "explanation": "Require a mode and path. Measure the mode before indexing it; only exactly three bytes are accepted. Initialize the bit accumulator and digit index.",
+          "file": "examples/chmod.asm",
+          "start_line": 3,
+          "end_line": 11,
+          "code": "main:\n    cmp r12, 3\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    cmp rdx, 3\n    jne usage\n    xor r14d, r14d\n    xor r8d, r8d"
+        },
+        {
+          "title": "Accumulate base-eight permission bits",
+          "explanation": "Convert each ASCII digit, reject values above seven, shift the accumulator left three bits and add the digit. Three octal digits supply nine ordinary permission bits.",
+          "file": "examples/chmod.asm",
+          "start_line": 12,
+          "end_line": 21,
+          "code": ".digit:\n    movzx eax, byte [rsi + r8]\n    sub eax, '0'\n    cmp eax, 7\n    ja usage\n    shl r14d, 3                ; multiply octal accumulator by eight\n    add r14d, eax\n    inc r8\n    cmp r8, 3\n    jb .digit"
+        },
+        {
+          "title": "Apply the parsed value",
+          "explanation": "Put the path in rdi and the parsed mode in rsi, then call chmod. This changes real filesystem permissions, so use a disposable file and check errors.",
+          "file": "examples/chmod.asm",
+          "start_line": 22,
+          "end_line": 30,
+          "code": ".apply:\n    mov rdi, [r13 + 16]\n    mov rsi, r14\n    mov eax, SYS_chmod\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "stat",
+      "title": "Inspect file size by offset",
+      "summary": "Read st_size from the Linux x86-64 stat structure.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "stat(4)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "ABI layouts",
+        "metadata",
+        "file size"
+      ],
+      "explanation": "The raw stat syscall writes a binary structure, not formatted text. In the Linux x86-64 ABI, st_size is a signed 64-bit field at byte 48. This offset is not portable to other architectures.",
+      "steps": [
+        "Reserve all 144 bytes of the Linux x86-64 stat structure.",
+        "Call stat for one path and validate the syscall result.",
+        "Read st_size, reject negative sizes and print decimal bytes."
+      ],
+      "build": "make",
+      "run": "./build/stat samples/message.txt",
+      "expected": "59\n",
+      "limits": "Prints st_size only, follows symlinks, no flags. For directories/devices this field need not mean readable content length. Architecture-specific offsets.",
+      "exercise": "Inspect st_mode without assuming the in-memory structure matches a C layout on every platform.",
+      "source": "%include \"common.inc\"\nsection .bss\nmetadata: resb 144\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n.query:\n    mov rdi, [r13 + 8]\n    lea rsi, [metadata]\n    mov eax, SYS_stat\n    syscall\n    test rax, rax\n    js fail\n.display:\n    mov rax, [metadata + 48]   ; Linux x86-64 struct stat: signed st_size\n    test rax, rax\n    js fail\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Require one pathname",
+          "explanation": "The lesson reserves 144 bytes for Linux x86-64 struct stat. This allocation and its field offsets are not portable to another syscall ABI.",
+          "file": "examples/stat.asm",
+          "start_line": 5,
+          "end_line": 7,
+          "code": "main:\n    cmp r12, 2\n    jne usage"
+        },
+        {
+          "title": "Fill the metadata buffer",
+          "explanation": "Pass the path and buffer pointers to stat. A failed syscall leaves no valid metadata to print, so branch to fail immediately.",
+          "file": "examples/stat.asm",
+          "start_line": 8,
+          "end_line": 14,
+          "code": ".query:\n    mov rdi, [r13 + 8]\n    lea rsi, [metadata]\n    mov eax, SYS_stat\n    syscall\n    test rax, rax\n    js fail"
+        },
+        {
+          "title": "Read st_size at offset 48",
+          "explanation": "Load the signed 64-bit size, reject negative values and format decimal bytes. stat follows symlinks; directory/device sizes need not represent stream content lengths.",
+          "file": "examples/stat.asm",
+          "start_line": 15,
+          "end_line": 21,
+          "code": ".display:\n    mov rax, [metadata + 48]   ; Linux x86-64 struct stat: signed st_size\n    test rax, rax\n    js fail\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "rev",
+      "title": "Reverse one line at a time",
+      "summary": "Use a bounded buffer as a backward iterator.",
+      "category": "Streams",
+      "level": "Intermediate",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "reverse iteration",
+        "line buffering",
+        "bytes vs characters"
+      ],
+      "explanation": "Collect bytes up to LF, then emit the buffer backward. Keep LF outside the reversed payload so line boundaries stay in place. At EOF, reverse any remaining bytes without inventing a final newline.",
+      "steps": [
+        "Read one byte at a time and accumulate at most 8192 payload bytes.",
+        "On LF, call reverse and write the separator unchanged.",
+        "Walk the stored payload backward; the count also becomes the next empty-buffer length."
+      ],
+      "build": "make",
+      "run": "printf 'abc\\nlast' | ./build/rev",
+      "expected": "cba\ntsal",
+      "limits": "stdin only, byte reversal rather than Unicode character reversal. Up to 8192 bytes per line excluding LF; longer lines exit 2. One write per byte is intentionally simple.",
+      "exercise": "Reverse the payload in memory and write it once. What extra work would UTF-8 reversal require?",
+      "source": "%include \"common.inc\"\nsection .bss\nline: resb 8192\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp byte [input], 10\n    je .line\n    cmp r14, 8192\n    jae usage\n    lea rsi, [line]\n    mov al, [input]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read\n.line:\n    call reverse\n    lea rsi, [newline]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp .read\n.eof:\n    call reverse\n    xor eax, eax\n    ret\n\nreverse:\n    test r14, r14\n    jz .done\n    dec r14\n    lea rsi, [line]\n    add rsi, r14\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp reverse\n.done:\n    ret\n",
+      "parts": [
+        {
+          "title": "Start an empty line buffer",
+          "explanation": "Require stdin-only usage and clear r14, the number of buffered payload bytes. LF will not be stored in this payload.",
+          "file": "examples/rev.asm",
+          "start_line": 6,
+          "end_line": 9,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d"
+        },
+        {
+          "title": "Collect until a separator or EOF",
+          "explanation": "Check read errors and EOF, recognize LF before appending, and enforce the 8192-byte payload bound. The capacity check happens before storing a byte.",
+          "file": "examples/rev.asm",
+          "start_line": 10,
+          "end_line": 26,
+          "code": ".read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp byte [input], 10\n    je .line\n    cmp r14, 8192\n    jae usage\n    lea rsi, [line]\n    mov al, [input]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read"
+        },
+        {
+          "title": "Keep line boundaries unchanged",
+          "explanation": "At LF, reverse the stored payload and then print LF. At EOF, reverse only the remaining bytes and do not invent a separator. reverse consumes r14 back to zero.",
+          "file": "examples/rev.asm",
+          "start_line": 27,
+          "end_line": 38,
+          "code": ".line:\n    call reverse\n    lea rsi, [newline]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp .read\n.eof:\n    call reverse\n    xor eax, eax\n    ret\n"
+        },
+        {
+          "title": "Walk the payload backwards",
+          "explanation": "If the count is nonzero, decrement before indexing, print that byte, and repeat. This reverses bytes, so it is not safe as a Unicode character-reversal algorithm.",
+          "file": "examples/rev.asm",
+          "start_line": 39,
+          "end_line": 50,
+          "code": "reverse:\n    test r14, r14\n    jz .done\n    dec r14\n    lea rsi, [line]\n    add rsi, r14\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp reverse\n.done:\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "tr",
+      "title": "Transform bytes in place",
+      "summary": "Uppercase ASCII letters in a streaming buffer.",
+      "category": "Streams",
+      "level": "Beginner",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "ASCII ranges",
+        "in-place updates",
+        "chunk boundaries"
+      ],
+      "explanation": "ASCII lowercase and uppercase letters differ by 32. Check that a byte is between 'a' and 'z' before subtracting; punctuation, NUL and non-ASCII bytes must remain unchanged.",
+      "steps": [
+        "Read a chunk and preserve its actual length.",
+        "Visit each byte and change only ASCII lowercase letters.",
+        "Write the transformed chunk and repeat until EOF."
+      ],
+      "build": "make",
+      "run": "printf 'hello, low level!\\n' | ./build/tr",
+      "expected": "HELLO, LOW LEVEL!\n",
+      "limits": "Fixed ASCII lowercase-to-uppercase mapping, stdin only, no sets, deletion, squeezing, flags or locale/Unicode case folding.",
+      "exercise": "Add a separate ROT13 transformation without changing digits or punctuation.",
+      "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n    mov r14, rax\n    xor r8d, r8d\n.convert:\n    cmp byte [rsi + r8], 'a'\n    jb .next\n    cmp byte [rsi + r8], 'z'\n    ja .next\n    sub byte [rsi + r8], 32\n.next:\n    inc r8\n    cmp r8, r14\n    jb .convert\n.write:\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Read a bounded chunk",
+          "explanation": "Check the interface, read up to 4096 bytes and preserve the returned length in r14. Begin the in-place index at zero.",
+          "file": "examples/tr.asm",
+          "start_line": 5,
+          "end_line": 17,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n    mov r14, rax\n    xor r8d, r8d"
+        },
+        {
+          "title": "Change only ASCII lowercase",
+          "explanation": "Compare each byte with 'a' and 'z' before subtracting 32. Bytes outside the range, including NUL and non-ASCII bytes, remain untouched.",
+          "file": "examples/tr.asm",
+          "start_line": 18,
+          "end_line": 27,
+          "code": ".convert:\n    cmp byte [rsi + r8], 'a'\n    jb .next\n    cmp byte [rsi + r8], 'z'\n    ja .next\n    sub byte [rsi + r8], 32\n.next:\n    inc r8\n    cmp r8, r14\n    jb .convert"
+        },
+        {
+          "title": "Write the transformed payload",
+          "explanation": "Write exactly r14 bytes and fetch the next chunk. The transformation has no cross-chunk state, so read boundaries cannot split a logical match.",
+          "file": "examples/tr.asm",
+          "start_line": 28,
+          "end_line": 35,
+          "code": ".write:\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "cut",
+      "title": "A tiny streaming state machine",
+      "summary": "Keep only the first tab-separated field.",
+      "category": "Streams",
+      "level": "Beginner",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "state machines",
+        "delimiters",
+        "streaming"
+      ],
+      "explanation": "One bit of state is enough: before the first tab, copy bytes; after it, discard bytes until LF. The newline resets the state and is always printed. Lines with no tab pass through unchanged.",
+      "steps": [
+        "Read a byte while preserving whether the current line is being skipped.",
+        "Classify LF, tab and ordinary payload before writing.",
+        "Reset on LF; at EOF preserve the original absence of a terminal newline."
+      ],
+      "build": "make",
+      "run": "printf 'name\\tvalue\\nplain\\n' | ./build/cut",
+      "expected": "name\nplain\n",
+      "limits": "Fixed first field with a tab delimiter, stdin only, no -f/-d options. Operates on bytes; does not parse quoted CSV.",
+      "exercise": "Accept a field number and explain how consecutive tabs represent empty fields.",
+      "source": "%include \"common.inc\"\nsection .bss\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n.classify:\n    cmp byte [input], 10\n    je .newline\n    cmp byte [input], 9\n    je .skip\n    test r14, r14\n    jnz .read\n.write:\n    mov edi, 1\n    mov edx, 1\n    call write_all\n    jmp .read\n.skip:\n    mov r14d, 1\n    jmp .read\n.newline:\n    xor r14d, r14d\n    jmp .write\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Keep one bit of line state",
+          "explanation": "r14 says whether the first tab has already been encountered. Read bytes until EOF; no whole-line buffer or input-size limit is needed.",
+          "file": "examples/cut.asm",
+          "start_line": 5,
+          "end_line": 16,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done"
+        },
+        {
+          "title": "Distinguish delimiters from payload",
+          "explanation": "LF resets the state and is printed. Tab enters skip mode. Ordinary bytes print only while skip mode is clear.",
+          "file": "examples/cut.asm",
+          "start_line": 17,
+          "end_line": 28,
+          "code": ".classify:\n    cmp byte [input], 10\n    je .newline\n    cmp byte [input], 9\n    je .skip\n    test r14, r14\n    jnz .read\n.write:\n    mov edi, 1\n    mov edx, 1\n    call write_all\n    jmp .read"
+        },
+        {
+          "title": "Reset for the next line",
+          "explanation": "A tab turns skipping on; LF turns it off and uses the ordinary output branch. EOF returns without manufacturing an extra final newline.",
+          "file": "examples/cut.asm",
+          "start_line": 29,
+          "end_line": 37,
+          "code": ".skip:\n    mov r14d, 1\n    jmp .read\n.newline:\n    xor r14d, r14d\n    jmp .write\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "expand",
+      "title": "Count columns, not just tabs",
+      "summary": "Expand tabs to the next eight-column stop.",
+      "category": "Streams",
+      "level": "Intermediate",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "modular arithmetic",
+        "tab stops",
+        "column state"
+      ],
+      "explanation": "A tab does not always mean eight spaces. Track the column modulo eight; the next tab needs 8 - column spaces. LF resets the column, so the state stays bounded even for long lines.",
+      "steps": [
+        "Track the current byte column modulo eight.",
+        "Copy ordinary bytes; reset on LF.",
+        "Replace a tab with enough spaces to reach the next multiple of eight."
+      ],
+      "build": "make",
+      "run": "printf 'a\\tb\\n' | ./build/expand",
+      "expected": "a       b\n",
+      "limits": "stdin only, eight-column tab stops, bytes counted as columns. No flags, backspace/carriage-return interpretation or Unicode display-width handling.",
+      "exercise": "Add backspace handling and explain why terminal display width differs from UTF-8 byte length.",
+      "source": "%include \"common.inc\"\nsection .rodata\nspaces: times 8 db ' '\nsection .bss\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n.classify:\n    cmp byte [input], 9\n    je .tab\n    inc r14\n    and r14, 7\n    cmp byte [input], 10\n    jne .write\n    xor r14d, r14d\n.write:\n    mov edi, 1\n    mov edx, 1\n    call write_all\n    jmp .read\n.tab:\n    mov edx, 8\n    sub rdx, r14\n    xor r14d, r14d\n    lea rsi, [spaces]\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Track a bounded column remainder",
+          "explanation": "r14 holds the current column modulo eight. Read one byte and check EOF/errors before using it.",
+          "file": "examples/expand.asm",
+          "start_line": 7,
+          "end_line": 18,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done"
+        },
+        {
+          "title": "Copy and update ordinary bytes",
+          "explanation": "Ordinary bytes increment the remainder, masked with seven. LF resets it to zero. A tab branches before the normal one-byte write.",
+          "file": "examples/expand.asm",
+          "start_line": 19,
+          "end_line": 31,
+          "code": ".classify:\n    cmp byte [input], 9\n    je .tab\n    inc r14\n    and r14, 7\n    cmp byte [input], 10\n    jne .write\n    xor r14d, r14d\n.write:\n    mov edi, 1\n    mov edx, 1\n    call write_all\n    jmp .read"
+        },
+        {
+          "title": "Pad to the next tab stop",
+          "explanation": "Compute 8 - remainder spaces, reset the remainder to zero, and write that many bytes from the eight-space constant. This is byte-column logic, not Unicode display-width handling.",
+          "file": "examples/expand.asm",
+          "start_line": 32,
+          "end_line": 42,
+          "code": ".tab:\n    mov edx, 8\n    sub rdx, r14\n    xor r14d, r14d\n    lea rsi, [spaces]\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "fold",
+      "title": "Wrap before crossing a boundary",
+      "summary": "Insert LF after forty payload bytes.",
+      "category": "Streams",
+      "level": "Beginner",
+      "syscalls": [
+        "read(0)",
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "column counters",
+        "boundary conditions",
+        "streaming"
+      ],
+      "explanation": "A wrap is needed only when another non-LF byte would exceed the width. If LF arrives exactly at column forty, preserve it rather than adding an extra blank line. No whole-line buffer is needed.",
+      "steps": [
+        "Read a byte while remembering the current width.",
+        "Reset on existing LF; otherwise insert LF before byte forty-one.",
+        "Copy the pending byte and continue without inventing a final newline."
+      ],
+      "build": "make",
+      "run": "printf 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRST\\n' | ./build/fold",
+      "expected": "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN\nOPQRST\n",
+      "limits": "Fixed width 40 bytes, stdin only, no flags or word wrapping. May split UTF-8 encodings; tabs and control bytes each count as one.",
+      "exercise": "Make the width configurable, then add a word-aware mode with an explicit buffer bound.",
+      "source": "%include \"common.inc\"\nsection .bss\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n.column:\n    cmp byte [input], 10\n    je .reset\n    cmp r14, 40\n    jb .character\n    mov edi, 1\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor r14d, r14d\n.character:\n    inc r14\n    jmp .write\n.reset:\n    xor r14d, r14d\n.write:\n    lea rsi, [input]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Read without buffering the line",
+          "explanation": "Keep the current width in r14 and read one byte at a time. EOF does not add any output.",
+          "file": "examples/fold.asm",
+          "start_line": 5,
+          "end_line": 16,
+          "code": "main:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done"
+        },
+        {
+          "title": "Decide whether a wrap is necessary",
+          "explanation": "An existing LF takes the reset path. Otherwise, when the width is already forty, write an inserted LF before the new byte. This avoids doubling LF at exactly the width boundary.",
+          "file": "examples/fold.asm",
+          "start_line": 17,
+          "end_line": 26,
+          "code": ".column:\n    cmp byte [input], 10\n    je .reset\n    cmp r14, 40\n    jb .character\n    mov edi, 1\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor r14d, r14d"
+        },
+        {
+          "title": "Update the width",
+          "explanation": "A payload byte increments the width; an original LF clears it. These separate paths join at the same byte-output block.",
+          "file": "examples/fold.asm",
+          "start_line": 27,
+          "end_line": 31,
+          "code": ".character:\n    inc r14\n    jmp .write\n.reset:\n    xor r14d, r14d"
+        },
+        {
+          "title": "Write the pending input byte",
+          "explanation": "Reload the input address because writing an inserted LF changed rsi. Emit the original byte and loop. Width counts bytes, so UTF-8 and terminal control effects are deliberately unsupported.",
+          "file": "examples/fold.asm",
+          "start_line": 32,
+          "end_line": 40,
+          "code": ".write:\n    lea rsi, [input]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "basename",
+      "title": "Slice a pathname",
+      "summary": "Find the last component without filesystem access.",
+      "category": "Filesystem",
+      "level": "Beginner",
+      "syscalls": [
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "reverse scanning",
+        "string slices",
+        "path syntax"
+      ],
+      "explanation": "basename is a lexical operation: no file needs to exist. Trim trailing slashes while preserving root, then scan backward to the previous separator. The component is a pointer plus a byte length.",
+      "steps": [
+        "Measure one pathname and trim redundant trailing slashes.",
+        "Find the first byte after the last remaining slash.",
+        "Write that slice and a newline; handle root and the empty argument explicitly."
+      ],
+      "build": "make",
+      "run": "./build/basename /usr/local/bin/",
+      "expected": "bin\n",
+      "limits": "One literal path, no suffix stripping or flags. All-slash paths normalize to '/'; empty input produces an empty line.",
+      "exercise": "Add optional suffix removal without modifying the original argv string.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov r14, rdx\n.trim:\n    cmp r14, 1\n    jbe .find\n    cmp byte [rsi + r14 - 1], '/'\n    jne .find\n    dec r14\n    jmp .trim\n.find:\n    mov r15, r14\n    cmp r14, 1\n    jne .back\n    cmp byte [rsi], '/'\n    je .root\n.back:\n    test r15, r15\n    jz .print\n    cmp byte [rsi + r15 - 1], '/'\n    je .print\n    dec r15\n    jmp .back\n.root:\n    xor r15d, r15d\n.print:\n    mov rdx, r14\n    sub rdx, r15\n    add rsi, r15\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Measure and trim the path",
+          "explanation": "Measure the literal argument, then remove trailing slashes while retaining a one-byte root. No filesystem call is needed.",
+          "file": "examples/basename.asm",
+          "start_line": 3,
+          "end_line": 15,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov r14, rdx\n.trim:\n    cmp r14, 1\n    jbe .find\n    cmp byte [rsi + r14 - 1], '/'\n    jne .find\n    dec r14\n    jmp .trim"
+        },
+        {
+          "title": "Locate the component start",
+          "explanation": "Scan backward until the preceding byte is a slash or the start is reached. Handle '/' specially so root does not become an empty component.",
+          "file": "examples/basename.asm",
+          "start_line": 16,
+          "end_line": 30,
+          "code": ".find:\n    mov r15, r14\n    cmp r14, 1\n    jne .back\n    cmp byte [rsi], '/'\n    je .root\n.back:\n    test r15, r15\n    jz .print\n    cmp byte [rsi + r15 - 1], '/'\n    je .print\n    dec r15\n    jmp .back\n.root:\n    xor r15d, r15d"
+        },
+        {
+          "title": "Print a slice without modifying argv",
+          "explanation": "The length is trimmed end minus component start. Advance rsi to that start and write the slice, then LF. Empty input produces an empty line.",
+          "file": "examples/basename.asm",
+          "start_line": 31,
+          "end_line": 41,
+          "code": ".print:\n    mov rdx, r14\n    sub rdx, r15\n    add rsi, r15\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "dirname",
+      "title": "Find a lexical parent",
+      "summary": "Separate pathname syntax from file lookup.",
+      "category": "Filesystem",
+      "level": "Intermediate",
+      "syscalls": [
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "path parsing",
+        "edge cases",
+        "slices"
+      ],
+      "explanation": "dirname removes a final component, not a filesystem object. A path with no slash has parent '.', and a root-level path has parent '/'. Trailing slashes and repeated separators need explicit handling.",
+      "steps": [
+        "Trim trailing slashes, keeping root meaningful.",
+        "Find the previous separator and trim redundant slashes from the parent.",
+        "Print the parent slice or one of the explicit '.' and '/' cases."
+      ],
+      "build": "make",
+      "run": "./build/dirname /usr/local/bin/",
+      "expected": "/usr/local\n",
+      "limits": "One literal path, no flags or filesystem resolution. Empty input returns '.'; leading all-slash parents normalize to '/'.",
+      "exercise": "Compare 'a/../b' with a resolved absolute path. Why should this function not follow '..'?",
+      "source": "%include \"common.inc\"\nsection .rodata\ndot: db '.'\nslash: db '/'\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov r14, rdx\n.trim:\n    cmp r14, 1\n    jbe .find\n    cmp byte [rsi + r14 - 1], '/'\n    jne .find\n    dec r14\n    jmp .trim\n.find:\n    test r14, r14\n    jz .dot\n    dec r14\n    cmp byte [rsi + r14], '/'\n    jne .find\n.parent:\n    test r14, r14\n    jz .root\n    cmp byte [rsi + r14 - 1], '/'\n    jne .print\n    dec r14\n    jmp .parent\n.dot:\n    lea rsi, [dot]\n    mov r14d, 1\n    jmp .print\n.root:\n    lea rsi, [slash]\n    mov r14d, 1\n.print:\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Trim trailing separators",
+          "explanation": "Measure the path and remove trailing slashes without losing root. The operation is lexical; the path does not need to exist.",
+          "file": "examples/dirname.asm",
+          "start_line": 6,
+          "end_line": 18,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov r14, rdx\n.trim:\n    cmp r14, 1\n    jbe .find\n    cmp byte [rsi + r14 - 1], '/'\n    jne .find\n    dec r14\n    jmp .trim"
+        },
+        {
+          "title": "Find the final component boundary",
+          "explanation": "Scan backward for a slash. If none exists, the parent is '.'. Otherwise the slash position supplies the initial parent length.",
+          "file": "examples/dirname.asm",
+          "start_line": 19,
+          "end_line": 24,
+          "code": ".find:\n    test r14, r14\n    jz .dot\n    dec r14\n    cmp byte [rsi + r14], '/'\n    jne .find"
+        },
+        {
+          "title": "Normalize the parent edge cases",
+          "explanation": "Trim redundant trailing parent slashes. If no parent bytes remain, choose '/'. Paths with no separator use the stored '.' constant instead.",
+          "file": "examples/dirname.asm",
+          "start_line": 25,
+          "end_line": 38,
+          "code": ".parent:\n    test r14, r14\n    jz .root\n    cmp byte [rsi + r14 - 1], '/'\n    jne .print\n    dec r14\n    jmp .parent\n.dot:\n    lea rsi, [dot]\n    mov r14d, 1\n    jmp .print\n.root:\n    lea rsi, [slash]\n    mov r14d, 1"
+        },
+        {
+          "title": "Emit the parent slice",
+          "explanation": "Write the chosen pointer and length, add LF, and return zero. The implementation does not resolve '..' or follow symlinks.",
+          "file": "examples/dirname.asm",
+          "start_line": 39,
+          "end_line": 47,
+          "code": ".print:\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ]
+    },
+    {
+      "id": "seq",
+      "title": "Parse, iterate, print",
+      "summary": "Generate a bounded sequence of decimal integers.",
+      "category": "Output",
+      "level": "Beginner",
+      "syscalls": [
+        "write(1)",
+        "exit(60)"
+      ],
+      "concepts": [
+        "decimal parsing",
+        "loop bounds",
+        "integer formatting"
+      ],
+      "explanation": "seq combines two directions of numeric conversion: parse the argument from ASCII into an integer, then format each integer back to ASCII. A bound of 1000 makes mistakes less likely to flood a terminal.",
+      "steps": [
+        "Reject empty, nondecimal and out-of-range arguments.",
+        "Accumulate base-ten digits and begin at one.",
+        "Print through the inclusive upper bound; zero produces no output."
+      ],
+      "build": "make",
+      "run": "./build/seq 3",
+      "expected": "1\n2\n3\n",
+      "limits": "One integer 0..1000, no start/step arguments, fractions, formatting or flags.",
+      "exercise": "Support an explicit start and positive step while checking addition overflow.",
+      "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], 0\n    je usage\n    xor r15d, r15d\n.digit:\n    movzx eax, byte [rsi]\n    test al, al\n    jz .begin\n    sub eax, '0'\n    cmp eax, 9\n    ja usage\n    imul r15, 10\n    add r15, rax\n    cmp r15, 1000\n    ja usage\n    inc rsi\n    jmp .digit\n.begin:\n    mov r14d, 1\n.number:\n    cmp r14, r15\n    ja .done\n    mov rax, r14\n    call print_uint\n    inc r14\n    jmp .number\n.done:\n    xor eax, eax\n    ret\n",
+      "parts": [
+        {
+          "title": "Require a nonempty bound",
+          "explanation": "Accept one decimal argument and initialize the upper bound in r15. The limit of 1000 keeps output deliberately bounded.",
+          "file": "examples/seq.asm",
+          "start_line": 3,
+          "end_line": 9,
+          "code": "main:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], 0\n    je usage\n    xor r15d, r15d"
+        },
+        {
+          "title": "Parse and validate digits",
+          "explanation": "Convert ASCII digits, multiply the previous value by ten and add the next digit. Reject invalid bytes and values over 1000 immediately.",
+          "file": "examples/seq.asm",
+          "start_line": 10,
+          "end_line": 22,
+          "code": ".digit:\n    movzx eax, byte [rsi]\n    test al, al\n    jz .begin\n    sub eax, '0'\n    cmp eax, 9\n    ja usage\n    imul r15, 10\n    add r15, rax\n    cmp r15, 1000\n    ja usage\n    inc rsi\n    jmp .digit"
+        },
+        {
+          "title": "Iterate through the inclusive bound",
+          "explanation": "Start r14 at one, compare it with r15 before each write, and call print_uint. A zero upper bound produces no output; each generated number gets its own LF.",
+          "file": "examples/seq.asm",
+          "start_line": 23,
+          "end_line": 34,
+          "code": ".begin:\n    mov r14d, 1\n.number:\n    cmp r14, r15\n    ja .done\n    mov rax, r14\n    call print_uint\n    inc r14\n    jmp .number\n.done:\n    xor eax, eax\n    ret"
+        }
+      ]
+    }
+  ],
+  "runtime": "; Linux x86-64, NASM Intel syntax. Shared by every standalone executable.\n; syscall: rax = number; rdi,rsi,rdx,r10,r8,r9 = arguments.\n; Result: rax, negative on failure. syscall destroys rcx and r11.\ndefault rel\nglobal _start\n\nSYS_read       equ 0\nSYS_write      equ 1\nSYS_open       equ 2\nSYS_close      equ 3\nSYS_stat       equ 4\nSYS_nanosleep  equ 35\nSYS_exit       equ 60\nSYS_uname      equ 63\nSYS_getcwd     equ 79\nSYS_rename     equ 82\nSYS_mkdir      equ 83\nSYS_rmdir      equ 84\nSYS_link       equ 86\nSYS_unlink     equ 87\nSYS_readlink   equ 89\nSYS_chmod      equ 90\nSYS_sysinfo    equ 99\nSYS_getuid     equ 102\nSYS_time       equ 201\nSYS_getdents64 equ 217\n\nsection .rodata\nnewline: db 10\nspace: db ' '\nerror_text: db 'assembly: operation failed', 10\nerror_len equ $ - error_text\nusage_text: db 'assembly: invalid arguments', 10\nusage_len equ $ - usage_text\n\n; Page-align the zero-fill segment for Linux loaders and amd64 emulators.\nsection .bss align=4096\nnumber_buffer: resb 32\n\nsection .text\n_start:\n    mov r12, [rsp]               ; argc\n    lea r13, [rsp + 8]           ; argv; envp follows its NULL terminator\n    call main\n    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n\n; rdi=fd, rsi=bytes, rdx=length. Handles short writes and EINTR.\n; Destroys rax,rcx,r11,rsi,rdx. Returns only on success.\nwrite_all:\n    test rdx, rdx\n    jz .done\n.again:\n    mov eax, SYS_write\n    syscall\n    cmp rax, -4\n    je .again\n    test rax, rax\n    jle fail\n    add rsi, rax\n    sub rdx, rax\n    jnz .again\n.done:\n    ret\n\n; Same registers as read(2); retries interrupted reads, returns count or errno.\nread_retry:\n    mov eax, SYS_read\n    syscall\n    cmp rax, -4\n    je read_retry\n    ret\n\n; rsi=NUL-terminated string -> rdx=length. Preserves rsi.\nstrlen:\n    xor edx, edx\n.next:\n    cmp byte [rsi + rdx], 0\n    je .done\n    inc rdx\n    jmp .next\n.done:\n    ret\n\n; rax=unsigned integer -> write decimal + newline to stdout.\nprint_uint:\n    lea rsi, [number_buffer + 31]\n    mov byte [rsi], 10\n    mov r8d, 10\n    mov edx, 1\n.digit:\n    xor edx, edx\n    div r8\n    add dl, '0'\n    dec rsi\n    mov [rsi], dl\n    test rax, rax\n    jnz .digit\n    lea rdx, [number_buffer + 32]\n    sub rdx, rsi\n    mov edi, 1\n    jmp write_all\n\n; Fatal helpers use a direct write to avoid recursively failing write_all.\nfail:\n    lea rsi, [error_text]\n    mov edx, error_len\n    mov r8d, 1\n    jmp report\nusage:\n    lea rsi, [usage_text]\n    mov edx, usage_len\n    mov r8d, 2\nreport:\n    mov edi, 2\n    mov eax, SYS_write\n    syscall\n    mov rdi, r8\n    mov eax, SYS_exit\n    syscall\n",
+  "foundations": "FROM SHELL TO KERNEL\n\nA shell splits your command into arguments, expands quotes and pipes, then starts an executable.\nThe kernel loads this ELF executable and enters _start. There is no C runtime and no main(argc, argv).\nOur shared _start reads argc from [rsp] and argv from rsp+8, then calls the lesson's main label.\nr12 stores argc; r13 points to argv. Each pointer is eight bytes. A NULL pointer ends argv.\nThe environment pointer array follows that NULL.\n\nREGISTERS AND MEMORY\n\nrax selects the syscall. Arguments go in rdi, rsi, rdx, r10, r8, r9, in that order.\nThe syscall instruction destroys rcx and r11. Linux returns a result in rax or a negative errno.\nThese are Linux x86-64 numbers, NOT macOS numbers or the 32-bit int 0x80 interface.\nWriting eax zeroes the upper half of rax. lea computes an address; mov can read the bytes there.\n.rodata holds constants, .bss reserves zero-filled storage, and .text contains instructions.\ndefault rel enables position-relative addressing for ordinary labels.\n\nOUR CALLING CONVENTION\n\nThese tiny programs share a private convention, not a callable System V C ABI:\nmain returns its exit status in rax. _start passes it to exit(60).\nwrite_all retries EINTR and short writes, advancing rsi and reducing rdx.\nIt preserves rdi and the other general registers except rax, rcx and r11.\nread_retry returns a count or negative errno; every caller checks it.\nstrlen scans a NUL-terminated string in rsi and returns its byte length in rdx.\nprint_uint converts an unsigned integer by repeated division by ten.\nfail writes a diagnostic to stderr and exits 1; usage exits 2.\ngrep uses 1 for no match; its read/write errors also use 1 in this simplified version.\nIf you call C libraries later, learn the System V register-preservation and stack-alignment rules first.\n\nBYTES, STREAMS AND ERRORS\n\nFile descriptors 0, 1 and 2 mean stdin, stdout and stderr. read returning 0 means EOF, not failure.\nOne read is not necessarily a whole file or line; one write may write fewer bytes than requested.\nText here is bytes: no Unicode character counting, locale, regex engine or GNU option parser.\nPaths are literal arguments; a leading '-' is not treated as an option.\nThe examples use bounded buffers and report unsupported input instead of silently truncating.\nSIGPIPE normally terminates a writer when the reader of a pipe exits.\n\nASSEMBLE, LINK, OBSERVE\n\nnasm -f elf64 converts Intel-syntax source into an ELF object. ld produces a Linux executable.\nmake build/echo supplies the include path for common.inc and marks the stack non-executable.\nreadelf -h build/echo shows the ELF header. objdump -d -Mintel build/echo shows machine instructions.\nstrace ./build/echo hello reveals actual kernel calls. gdb ./build/echo lets you break at _start,\nsingle-step with si, inspect registers with info registers, and examine argv with x/s.\nDo not install these learning binaries as replacements for your system commands.\n\nLOCAL LAB BOUNDARY\n\nRead source first. Build on Linux x86-64 with NASM, GNU binutils and make.\nmacOS uses a different binary format and syscall ABI, even on Intel hardware.\nOn Apple Silicon, use an x86-64 Linux VM/container with emulation; see README for Docker instructions.\nResh runs the configured local shell as your current OS user. It is NOT a sandbox, VM or Linux emulator.\nThe browser only prepares commands for review. Starting a terminal and sending a command are separate actions.\nFilesystem lessons really create, rename or delete files. Use the build directory or a disposable lab.\n",
+  "host_os": "static website",
+  "host_arch": "not applicable",
+  "native_linux_abi": false,
+  "terminal_enabled": false,
+  "static_site": true
+}

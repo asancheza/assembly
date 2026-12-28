@@ -1,0 +1,6 @@
+/target/
+/build/
+/.cache/
+/web/resh/
+**/node_modules/
+**/__pycache__/

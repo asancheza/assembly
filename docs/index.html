@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Learn Linux x86-64 assembly by building 40 familiar commands. Real NASM source, explained in small parts, with a web catalog and Rust TUI.">
+  <meta name="color-scheme" content="dark light">
+  <title>Assembly / The command line, without the magic</title>
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="announcement"><span>40 commands. Now explained one small part at a time.</span><a href="catalog/">Open the field guide <span aria-hidden="true">&rarr;</span></a></div>
+  <header class="site-header">
+    <nav class="wrap navigation" aria-label="Main navigation">
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">a_</span> assembly</a>
+      <div class="nav-links"><a href="#learn">The approach</a><a href="#collection">The collection</a><a href="#install">Run locally</a></div>
+      <div class="nav-actions"><button id="theme" type="button" aria-label="Switch to light theme" hidden>Light</button><a class="button small" href="https://github.com/asancheza/assembly">GitHub <span aria-hidden="true">&nearr;</span></a></div>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="eyebrow"><span class="status-dot"></span> A FIELD GUIDE TO LOW-LEVEL LINUX</div>
+      <h1 id="hero-title">The command line.<br><span>Without the magic.</span></h1>
+      <p class="hero-description">You know what <code>echo</code> does. Now learn how.<br>Build familiar Linux commands in assembly, one explained<br class="desktop-break"> code fragment at a time.</p>
+      <div class="buttons"><a class="button primary" href="catalog/">Explore the catalog <span aria-hidden="true">&rarr;</span></a><a class="button" href="#install">Run on your machine</a></div>
+      <p class="hero-meta">40 real implementations <span>/</span> NASM x86-64 <span>/</span> No libc</p>
+      <figure class="product-frame">
+        <div class="frame-bar"><div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div><span>assembly / the low-level field guide</span><a href="catalog/#echo">Open workspace <span aria-hidden="true">&nearr;</span></a></div>
+        <a href="catalog/#echo" aria-label="Open the interactive echo lesson"><img src="media/catalog.png" width="1440" height="1000" fetchpriority="high" alt="The real Assembly web workspace: a command list, small guided source fragments and English explanations for echo."></a>
+        <figcaption>Real learning workspace. Browse here; compile and execute in your own Linux lab.</figcaption>
+      </figure>
+    </section>
+    <div class="wrap"><div class="facts"><div><strong>40</strong><span>SMALL COMMANDS</span></div><div><strong>2</strong><span>LOCAL INTERFACES</span></div><div><strong>0</strong><span>C LIBRARY CALLS</span></div><div><strong>100%</strong><span>READABLE SOURCE</span></div></div></div>
+    <section id="learn" class="wrap section" aria-labelledby="learn-title">
+      <div class="section-intro"><div><div class="eyebrow">LESS WALL OF CODE. MORE UNDERSTANDING.</div><h2 id="learn-title">Follow the thought.<br>Then follow the bytes.</h2></div><p>Start with a command you already know. Read the idea, choose a small source fragment, and understand the registers before moving on. The complete implementation is always one tab away.</p></div>
+      <div class="features">
+        <article class="feature"><div class="feature-diagram"><span class="code-symbol">01</span><div><code>mov rdi, 1</code><code>lea rsi, [message]</code><code>mov rdx, length</code></div></div><span class="eyebrow">READ IN SMALL PARTS</span><h3>One idea per fragment.</h3><p>Each step has a plain-English explanation, a small piece of the real source, and its original file and line numbers. No unexplained wall of assembly on arrival.</p></article>
+        <article class="feature"><div class="feature-diagram boundary"><span>Your command</span><b aria-hidden="true">&darr;</b><code>syscall</code><b aria-hidden="true">&darr;</b><span>Linux kernel</span></div><span class="eyebrow">SEE THE ACTUAL BOUNDARY</span><h3>Nothing hidden behind libc.</h3><p>Trace argv, file descriptors, kernel structures and negative errno results. Shared helpers are visible, explained, and included with every build.</p></article>
+        <article class="feature"><div class="feature-diagram command-art"><code>$ make</code><code>$ ./build/echo hello</code><span>hello</span></div><span class="eyebrow">BUILD SOMETHING REAL</span><h3>Learn it. Run it. Change it.</h3><p>Copy a build recipe, run the real ELF executable on Linux, and try the extension exercise. Every simplification and filesystem side effect is called out.</p></article>
+      </div>
+    </section>
+    <section id="collection" class="wrap section" aria-labelledby="collection-title">
+      <div class="section-intro"><div><div class="eyebrow">FAMILIAR TOOLS. UNFAMILIAR DEPTH.</div><h2 id="collection-title">Start with echo.<br>Keep going.</h2></div><p>Forty deliberately simplified implementations cover output, streams, filesystems, process behavior and kernel metadata. They are teaching programs, not replacements for your system utilities.</p></div>
+      <div class="collection-grid">
+        <a class="collection-card" href="catalog/#echo"><span class="eyebrow">01 / OUTPUT</span><h3>Make bytes visible.</h3><div class="command-tags"><code>echo</code><code>yes</code><code>seq</code><code>clear</code></div><p>Arguments, strings, decimal conversion and terminal escape sequences.</p><span class="card-link">Start with echo &rarr;</span></a>
+        <a class="collection-card" href="catalog/#cat"><span class="eyebrow">02 / STREAMS</span><h3>Think in chunks and states.</h3><div class="command-tags"><code>cat</code><code>grep</code><code>head</code><code>tail</code><code>wc</code><code>tee</code><code>rev</code><code>tr</code><code>cut</code><code>expand</code><code>fold</code></div><p>EOF, partial writes, bounded buffers and literal matching.</p><span class="card-link">Follow a stream &rarr;</span></a>
+        <a class="collection-card" href="catalog/#ls"><span class="eyebrow">03 / FILESYSTEM</span><h3>A name is not a file.</h3><div class="command-tags"><code>ls</code><code>pwd</code><code>cp</code><code>mv</code><code>touch</code><code>mkdir</code><code>rmdir</code><code>rm</code><code>link</code><code>readlink</code><code>chmod</code><code>stat</code><code>basename</code><code>dirname</code></div><p>Directory records, inodes, permission bits and lexical path parsing.</p><span class="card-link">Open the filesystem &rarr;</span></a>
+        <a class="collection-card" href="catalog/#env"><span class="eyebrow">04 / SYSTEM</span><h3>Ask the kernel directly.</h3><div class="command-tags"><code>env</code><code>printenv</code><code>uname</code><code>hostname</code><code>arch</code><code>id</code><code>date</code><code>uptime</code></div><p>Initial stack data, fixed-width structures, identity and time.</p><span class="card-link">Read your environment &rarr;</span></a>
+        <a class="collection-card" href="catalog/#sleep"><span class="eyebrow">05 / PROCESSES</span><h3>Success is a number.</h3><div class="command-tags"><code>true</code><code>false</code><code>sleep</code></div><p>Exit status, shell conditionals, integer parsing and interrupted waits.</p><span class="card-link">Understand process behavior &rarr;</span></a>
+        <a class="collection-card accent-card" href="catalog/"><span class="eyebrow">YOUR NEXT FIRST INSTRUCTION</span><h3>Choose a command.<br>Take it apart.</h3><p>Search by command, syscall or concept. Follow the small steps, inspect the shared runtime, then build your own variation.</p><span class="card-link">Browse all 40 lessons &rarr;</span></a>
+      </div>
+    </section>
+    <section class="wrap section" aria-labelledby="interfaces-title">
+      <div class="section-intro"><div><div class="eyebrow">YOUR BROWSER. YOUR TERMINAL.</div><h2 id="interfaces-title">Two ways in.<br>The same source of truth.</h2></div><p>The local web workspace and keyboard-first Rust TUI share the exact same lessons, guided fragments and source. This hosted site adds a read-only way to explore without installing anything.</p></div>
+      <div class="interface-grid">
+        <article class="interface-card"><span class="eyebrow">BROWSE ANYWHERE</span><h3>The web field guide.</h3><p>Search the collection, step through source, switch to the full implementation, and keep track of the commands you have explored.</p><a class="text-link" href="catalog/">Open the hosted catalog &rarr;</a></article>
+        <article class="interface-card"><span class="eyebrow">STAY AT THE KEYBOARD</span><h3>The Rust TUI.</h3><div class="key-row"><kbd>j</kbd><kbd>k</kbd><span>navigate</span><kbd>/</kbd><span>search</span><kbd>Tab</kbd><span>sections</span></div><p>Lesson, Steps, Source, Runtime, Run and Foundations. An opt-in Resh PTY keeps an explicitly requested local shell close by.</p><a class="text-link" href="#install">Build the local app &rarr;</a></article>
+      </div>
+    </section>
+    <section id="install" class="wrap section" aria-labelledby="install-title">
+      <div class="install-grid"><div><div class="eyebrow">SOURCE FIRST. LOCAL BY DESIGN.</div><h2 id="install-title">Clone. Read.<br>Make it yours.</h2><p>A current stable Rust toolchain builds the app on macOS and Linux. NASM examples target <strong>Linux x86-64</strong> specifically.</p><p class="muted">No account, cloud shell or one-line binary installer. The project is early, open source, and built from source.</p></div><div><div class="install-code"><div class="install-code-header"><span>LOCAL TUI / RUST REQUIRED</span><button type="button" data-copy="install-command" hidden>Copy</button></div><pre><code id="install-command">git clone https://github.com/asancheza/assembly.git
+cd assembly
+cargo run --locked -- tui</code></pre></div><div class="install-notice"><strong>To run the Linux commands:</strong> install NASM, GNU binutils and make on Linux x86-64, then run <code>make</code>. On macOS or ARM, use the provided amd64 Docker lab or a Linux VM.</div><div class="buttons"><a class="text-link" href="https://github.com/asancheza/assembly#execute-examples-on-linux-x86-64">Linux &amp; Docker setup &rarr;</a><a class="text-link" href="https://github.com/asancheza/assembly#optional-resh-integration">Local Resh terminal &rarr;</a></div></div></div>
+      <div class="execution-boundary"><span class="eyebrow">AN IMPORTANT BOUNDARY</span><p><strong>This website does not execute code.</strong> GitHub Pages serves the home and read-only catalog. Real assembly execution needs Linux; Resh requires the local Rust application and explicit opt-in. A terminal is not a sandbox or Linux emulator.</p></div>
+    </section>
+    <section class="closing wrap"><div class="eyebrow">FROM COMMAND TO KERNEL</div><h2>Less magic.<br>More understanding.</h2><p>Your first syscall is a few instructions away.</p><a class="button primary" href="catalog/#echo">Take echo apart <span aria-hidden="true">&rarr;</span></a></section>
+  </main>
+  <footer class="wrap footer"><div><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">a_</span> assembly</a><p>Small commands. A deeper understanding.</p></div><div><strong>LEARN</strong><a href="catalog/">All 40 commands</a><a href="catalog/#echo">Start with echo</a><a href="https://github.com/asancheza/assembly#study-the-machine">Debugging tools</a></div><div><strong>BUILD</strong><a href="https://github.com/asancheza/assembly">Source on GitHub</a><a href="https://github.com/asancheza/assembly#browse-the-catalog">Web &amp; TUI setup</a><a href="https://github.com/asancheza/assembly/blob/main/LICENSE">MIT license</a></div><p class="footer-note">Linux x86-64 / NASM<br>No analytics. No hosted shell.<br>Educational, intentionally simplified.</p></footer>
+  <p id="status" class="toast" role="status" aria-live="polite"></p>
+</body>
+</html>

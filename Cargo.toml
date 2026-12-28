@@ -1,0 +1,22 @@
+[package]
+name = "assembly"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Learn Linux commands from the syscall up"
+license = "MIT"
+
+[dependencies]
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.29"
+ratatui = "0.30"
+resh-core = { git = "https://github.com/asancheza/resh", rev = "500efbcec45fc32fc081ba9cf87bb29b272277a5" }
+resh-web = { git = "https://github.com/asancheza/resh", rev = "500efbcec45fc32fc081ba9cf87bb29b272277a5" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tower-http = { version = "0.6", features = ["fs", "set-header"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
