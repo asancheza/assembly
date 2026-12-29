@@ -25,8 +25,9 @@ GitHub Pages is read-only: it does not run assembly or expose a terminal.
 
 The web UI includes search by command, concept or syscall; category filters;
 small source fragments with individual explanations and original line numbers;
-the complete source in a separate tab; compilable C equivalents and their
-shared helpers; a syscall map with register arguments, results and error paths;
+the complete source in a separate tab; syntax-highlighted, compilable C
+equivalents and their shared helpers; a syscall map with register arguments,
+results and error paths;
 the shared assembly runtime; build/run recipes;
 foundations; and locally saved exploration marks. Expected output is **authored
 teaching material**, not fabricated live execution.

@@ -40,6 +40,71 @@ async function server(terminal = false) {
   }};
 }
 
+test("C syntax preserves source while highlighting comments, literals, types and calls in both themes", async () => {
+  const host = await server();
+  const browser = await chromium.launch({ headless: true });
+  const source = String.raw`#include "common.h"
+/* "return 99" is a comment.
+ * SYS_write(1) remains a comment across lines.
+ */
+#define LIMIT 0x10UL
+static int example(int value2) {
+    const char *label = "quote: \" <b>literal</b> & // text";
+    char quote = '\'';
+    double scale = .5e+2;
+    // Continued comment \
+    return 88;
+    return syscall(SYS_write, 1U, label, LIMIT);
+}
+`;
+  try {
+    const page = await browser.newPage();
+    await page.route("**/api/catalog", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.lessons[0].c_source = source;
+      await route.fulfill({ response, json: data });
+    });
+    await page.goto(host.url);
+    await page.locator("#commands a").last().waitFor();
+    await page.locator("#tab-c").click();
+    const rendered = await page.locator("#panel .code-line").evaluateAll((lines) =>
+      lines.map((line) => [...line.childNodes].slice(1).map((node) => node.textContent).join("")).join("\n"));
+    assert.equal(rendered, source.trimEnd());
+    assert.deepEqual(await page.locator(".c-directive").allTextContents(), ["#include", "#define"]);
+    assert.ok((await page.locator(".c-type").allTextContents()).includes("int"));
+    assert.ok((await page.locator(".c-function").allTextContents()).includes("syscall"));
+    assert.ok((await page.locator(".c-constant").allTextContents()).includes("SYS_write"));
+    assert.deepEqual(await page.locator(".c-number").allTextContents(), ["0x10UL", ".5e+2", "1U"]);
+    const comments = (await page.locator(".c-comment").allTextContents()).join("\n");
+    assert.match(comments, /across lines/);
+    assert.match(comments, /return 88/);
+    assert.ok(!comments.includes("#define"));
+    const strings = await page.locator(".c-string").allTextContents();
+    assert.ok(strings.some((text) => text.includes('<b>literal</b> & // text')));
+    assert.ok(strings.includes("'\\''"));
+    assert.equal(await page.locator("#panel code b").count(), 0);
+    assert.equal(await page.locator(".c-comment .c-keyword, .c-string .c-keyword").count(), 0);
+    const dark = await page.locator(".c-keyword").first().evaluate((node) => getComputedStyle(node).color);
+    const plain = await page.locator("#panel code").evaluate((node) => getComputedStyle(node).color);
+    assert.notEqual(dark, plain);
+    await page.getByRole("button", { name: "Switch to light theme" }).click();
+    const light = await page.locator(".c-keyword").first().evaluate((node) => getComputedStyle(node).color);
+    assert.notEqual(dark, light);
+    assert.notEqual(light, await page.locator("#panel code").evaluate((node) => getComputedStyle(node).color));
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+        async writeText(text) { window.copiedSource = text; },
+      } });
+    });
+    await page.getByRole("button", { name: "Copy source", exact: true }).click();
+    assert.equal(await page.evaluate(() => window.copiedSource), source);
+  } finally {
+    await browser.close();
+    await host.close();
+  }
+});
+
 test("catalog navigation, source, recipes, progress, keyboard and mobile layout", { timeout: 30000 }, async () => {
   const host = await server();
   const browser = await chromium.launch({ headless: true });
@@ -226,6 +291,8 @@ test("Pages home links to a subpath-safe, read-only catalog with fifty guided le
       }
       await page.locator("#tab-c").click();
       assert.match(await page.locator("#panel code").textContent(), /#include "common.h"/);
+      assert.equal(await page.locator(".c-directive").first().textContent(), "#include");
+      assert.ok((await page.locator(".c-function").allTextContents()).includes("main"));
       assert.match(await page.locator(".code-header").textContent(), new RegExp(`examples/c/${lesson.id}\\.c`));
       assert.equal(await page.locator("#panel .shell").last().textContent(), lesson.run.replaceAll("./build/", "./build/c/"));
       await page.locator("#tab-syscalls").click();

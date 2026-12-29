@@ -81,6 +81,12 @@ main { margin-left: var(--sidebar); min-width: 0; }
 .asm-register { color: var(--syntax-register); }
 .asm-instruction { color: var(--syntax-instruction); }
 .asm-number { color: var(--syntax-number); }
+.c-keyword, .c-directive { color: var(--syntax-instruction); }
+.c-type { color: var(--syntax-register); }
+.c-function { color: var(--blue); }
+.c-number, .c-constant { color: var(--syntax-number); }
+.c-string { color: var(--syntax-string); }
+.c-comment { color: var(--syntax-comment); }
 .code-footer { border-top: 1px solid var(--line); color: var(--muted); padding: 9px 15px; font: 9px var(--mono); letter-spacing: .035em; }
 .concepts { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
 .tag { border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; color: var(--muted); background: var(--panel); font: 10px var(--font); }

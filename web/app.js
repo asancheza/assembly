@@ -111,17 +111,48 @@ function highlight(text) {
   return fragment;
 }
 
+function highlightC(source) {
+  const keywords = new Set("auto break case const continue default do else enum extern for goto if inline register restrict return sizeof static struct switch typedef union volatile while _Alignas _Alignof _Atomic _Generic _Noreturn _Static_assert _Thread_local defined".split(" "));
+  const types = /^(?:char|double|float|int|long|short|signed|unsigned|void|_Bool|_Complex|_Imaginary|u?int(?:8|16|32|64|ptr|max)_t|size_t|ssize_t|pid_t|off_t|mode_t|time_t)$/;
+  const pattern = /(?<comment>\/\/(?:[^\n\\]|\\[\s\S])*\\?|\/\*[\s\S]*?(?:\*\/|(?![\s\S])))|(?<string>(?:u8|u|U|L)?(?:"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'))|(?<directive>^[\t ]*#[\t ]*[A-Za-z_]\w*)|(?<number>(?:0[xX](?:[\da-fA-F]+(?:\.[\da-fA-F]*)?|\.[\da-fA-F]+)(?:[pP][+-]?\d+)?|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[uUlLfF]*(?![\w.]))|(?<identifier>[A-Za-z_]\w*)/gm;
+  const lines = [document.createDocumentFragment()];
+  const append = (text, kind) => {
+    text.split("\n").forEach((piece, index) => {
+      if (index) lines.push(document.createDocumentFragment());
+      if (piece) lines.at(-1).append(kind
+        ? element("span", `c-${kind}`, piece) : document.createTextNode(piece));
+    });
+  };
+  let end = 0;
+  // Tokenize before splitting lines so multiline comments and escaped literals stay intact.
+  for (const match of source.matchAll(pattern)) {
+    append(source.slice(end, match.index));
+    let kind = Object.keys(match.groups).find((key) => match.groups[key] !== undefined);
+    if (kind === "identifier") {
+      kind = types.test(match[0]) ? "type"
+        : keywords.has(match[0]) ? "keyword"
+        : /^(?:SYS_\w+|[A-Z_][A-Z_0-9]*)$/.test(match[0]) ? "constant"
+        : /^\s*\(/.test(source.slice(match.index + match[0].length)) ? "function" : undefined;
+    }
+    append(match[0], kind);
+    end = match.index + match[0].length;
+  }
+  append(source.slice(end));
+  return lines;
+}
+
 function codeCard(source, name, full = false, firstLine = 1, language = "asm") {
   const card = element("section", `code-card${full ? " full-source" : ""}`);
   const header = element("div", "code-header");
   header.append(element("span", "", name), action("Copy source", () => copy(source)));
   const pre = element("pre", "code-scroll");
   const code = element("code");
+  const cLines = language === "c" ? highlightC(source.trimEnd()) : null;
   source.trimEnd().split("\n").forEach((text, i) => {
     const line = element("span", "code-line");
     const number = element("span", "line-number", String(i + firstLine));
     number.setAttribute("aria-hidden", "true");
-    line.append(number, language === "c" ? document.createTextNode(text) : highlight(text));
+    line.append(number, cLines ? cLines[i] : highlight(text));
     code.append(line);
   });
   pre.append(code);
