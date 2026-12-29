@@ -249,6 +249,10 @@ test("Pages home links to a subpath-safe, read-only catalog with fifty guided le
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (request) => requests.push(request.url()));
     page.on("response", (response) => { if (response.status() >= 400) failures.push(response.url()); });
+    await page.route("**/catalog/app.js", (route) => route.fulfill({
+      contentType: "text/javascript",
+      body: 'throw new Error("Stale unversioned application was loaded");',
+    }));
     await page.goto(host.url);
     assert.match(await page.title(), /without the magic/i);
     const darkPreview = await page.locator(".product-frame img").getAttribute("src");
@@ -274,6 +278,9 @@ test("Pages home links to a subpath-safe, read-only catalog with fifty guided le
     await page.getByRole("link", { name: "Explore the catalog", exact: false }).click();
     await page.locator("#commands a").last().waitFor();
     assert.equal(await page.locator("#commands a").count(), 50);
+    assert.match(await page.locator('script[src*="app.js"]').getAttribute("src"), /^app\.js\?v=[0-9a-f]+$/);
+    assert.match(await page.locator('link[href*="app.css"]').getAttribute("href"), /^app\.css\?v=[0-9a-f]+$/);
+    assert.match(await page.locator("html").getAttribute("data-catalog"), /^catalog\.json\?v=[0-9a-f]+$/);
     assert.match(await page.locator("#platform").textContent(), /HOSTED CATALOG \/ READ-ONLY/);
     const data = await (await page.request.get(new URL("catalog/catalog.json", host.url).href)).json();
     assert.equal(data.static_site, true);
