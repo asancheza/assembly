@@ -2,6 +2,7 @@ mod catalog;
 mod export;
 mod parts;
 mod server;
+mod syscalls;
 mod tui;
 
 use clap::{Parser, Subcommand};

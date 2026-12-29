@@ -17,6 +17,9 @@ const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; sty
 pub struct Catalog {
     lessons: Vec<catalog::Entry>,
     runtime: &'static str,
+    c_runtime: &'static str,
+    c_notes: &'static str,
+    abi_notes: &'static str,
     foundations: &'static str,
     host_os: &'static str,
     host_arch: &'static str,
@@ -29,6 +32,9 @@ pub fn snapshot(terminal_enabled: bool, static_site: bool) -> Catalog {
     Catalog {
         lessons: catalog::entries(),
         runtime: catalog::RUNTIME,
+        c_runtime: crate::syscalls::C_RUNTIME,
+        c_notes: crate::syscalls::C_NOTES,
+        abi_notes: crate::syscalls::ABI_NOTES,
         foundations: catalog::FOUNDATIONS,
         host_os: if static_site {
             "static website"

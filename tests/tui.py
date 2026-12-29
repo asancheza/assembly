@@ -107,6 +107,12 @@ class Tui(unittest.TestCase):
         # A resize requests a full frame instead of matching cursor-delta bytes.
         fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", 46, 161, 0, 0))
         self.until(b"examples/xargs.asm")
+        self.send(b"\t" * 5)
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", 47, 162, 0, 0))
+        self.until(b"examples/c/xargs.c")
+        self.send(b"\t")
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", 48, 163, 0, 0))
+        self.until(b"SYSCALL MAP")
         self.send(b"q")
         self.finish()
 

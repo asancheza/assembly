@@ -11,6 +11,7 @@ let catalog;
 let current;
 let tab = "lesson";
 let sourceView = "command";
+let cView = "command";
 let partIndex = 0;
 let completed = new Set();
 let widget;
@@ -110,7 +111,7 @@ function highlight(text) {
   return fragment;
 }
 
-function codeCard(source, name, full = false, firstLine = 1) {
+function codeCard(source, name, full = false, firstLine = 1, language = "asm") {
   const card = element("section", `code-card${full ? " full-source" : ""}`);
   const header = element("div", "code-header");
   header.append(element("span", "", name), action("Copy source", () => copy(source)));
@@ -120,11 +121,12 @@ function codeCard(source, name, full = false, firstLine = 1) {
     const line = element("span", "code-line");
     const number = element("span", "line-number", String(i + firstLine));
     number.setAttribute("aria-hidden", "true");
-    line.append(number, highlight(text));
+    line.append(number, language === "c" ? document.createTextNode(text) : highlight(text));
     code.append(line);
   });
   pre.append(code);
-  card.append(header, pre, element("div", "code-footer", "NASM / LINUX x86-64 / NO LIBC"));
+  card.append(header, pre, element("div", "code-footer", language === "c"
+    ? "C11 / LINUX x86-64 / LIBC SYSCALL WRAPPER" : "NASM / LINUX x86-64 / NO LIBC"));
   return card;
 }
 
@@ -155,6 +157,8 @@ function renderPanel() {
     return;
   }
   if (tab === "run") { renderRun(panel); return; }
+  if (tab === "c") { renderC(panel); return; }
+  if (tab === "syscalls") { renderSyscalls(panel); return; }
   const grid = element("div", "lesson-grid");
   const prose = element("div");
   prose.append(heading("What happens under the hood"), element("p", "explanation", current.explanation), heading("One small part at a time"));
@@ -184,8 +188,72 @@ function renderPanel() {
   next.disabled = partIndex === current.parts.length - 1;
   navigation.append(previous, element("span", "", `${partIndex + 1} / ${current.parts.length}`), next);
   detail.append(element("p", "fragment-note", "Explained fragment, not a standalone program. Line numbers refer to the real source file."), navigation,
-    action("View full implementation", () => { tab = "source"; sourceView = part.file.endsWith("common.inc") ? "runtime" : "command"; renderPanel(); }));
+    action("View full implementation", () => { tab = "source"; sourceView = part.file.endsWith("common.inc") ? "runtime" : "command"; renderPanel(); }),
+    action("Compare with C", () => { tab = "c"; cView = "command"; renderPanel(); }));
   grid.append(prose, detail);
+  panel.append(grid);
+}
+
+function logic() {
+  const section = element("section");
+  section.append(heading("Logic and assembly correspondence"), element("p", "explanation", current.explanation));
+  const steps = element("ol", "walkthrough");
+  current.steps.forEach((step) => steps.append(element("li", "", step)));
+  section.append(steps);
+  return section;
+}
+
+function renderC(panel) {
+  const grid = element("div", "lesson-grid");
+  const left = logic();
+  left.append(callout("C IS A COMPARISON, NOT THE RAW ABI", catalog.c_notes),
+    callout("THE SAME LIMITS AND SIDE EFFECTS", current.limits),
+    heading("Compile the C examples in the Linux lab"),
+    element("pre", "shell", "make c"));
+  const recipe = current.run.replaceAll("./build/", "./build/c/");
+  left.append(element("p", "explanation", "Requires a C11 compiler and Linux development headers. Every .c file includes common.h; use the repository Makefile. These commands really run and have the same side effects as the assembly recipe."),
+    element("pre", "shell", recipe),
+    action("Copy C run command", () => copy(recipe)),
+    action("Explore syscall map", () => { tab = "syscalls"; renderPanel(); }));
+  const right = element("section", "comparison-source");
+  const tools = element("div", "source-tools");
+  for (const [view, label] of [["command", `${current.id}.c`], ["runtime", "common.h / shared helpers"]]) {
+    const button = action(label, () => { cView = view; renderPanel(); });
+    button.setAttribute("aria-pressed", String(cView === view));
+    tools.append(button);
+  }
+  right.append(tools, codeCard(cView === "runtime" ? catalog.c_runtime : current.c_source,
+    cView === "runtime" ? "examples/c/common.h" : `examples/c/${current.id}.c`, true, 1, "c"));
+  grid.append(left, right);
+  panel.append(grid);
+}
+
+function renderSyscalls(panel) {
+  const grid = element("div", "lesson-grid");
+  const left = logic();
+  left.append(callout("THE KERNEL BOUNDARY", catalog.abi_notes),
+    callout("C WRAPPERS ARE NOT THE RAW ABI", catalog.c_notes),
+    callout("THE DELIBERATE LIMITS", current.limits));
+  const calls = element("div", "syscall-list");
+  current.syscall_map.forEach((call) => {
+    const card = element("section", "syscall-card");
+    card.dataset.syscall = call.name;
+    card.append(element("h3", "", `${call.name} / rax = ${call.number}`),
+      element("p", "", call.purpose), heading("Arguments at the syscall instruction"));
+    if (call.arguments.length) {
+      const args = element("ul", "syscall-arguments");
+      call.arguments.forEach((argument) => {
+        const item = element("li");
+        item.append(element("code", "", argument));
+        args.append(item);
+      });
+      card.append(args);
+    } else card.append(element("p", "", "No arguments."));
+    card.append(heading("Result"), element("p", "", call.result),
+      heading("Errors and control flow"), element("p", "", call.errors));
+    calls.append(card);
+  });
+  grid.append(left, calls);
   panel.append(grid);
 }
 

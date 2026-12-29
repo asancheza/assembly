@@ -25,7 +25,9 @@ GitHub Pages is read-only: it does not run assembly or expose a terminal.
 
 The web UI includes search by command, concept or syscall; category filters;
 small source fragments with individual explanations and original line numbers;
-the complete source in a separate tab; the shared runtime; build/run recipes;
+the complete source in a separate tab; compilable C equivalents and their
+shared helpers; a syscall map with register arguments, results and error paths;
+the shared assembly runtime; build/run recipes;
 foundations; and locally saved exploration marks. Expected output is **authored
 teaching material**, not fabricated live execution.
 
@@ -40,7 +42,7 @@ The TUI reads the exact same embedded lessons and source:
 |---|---|
 | `j` / `k`, arrows | Select a command |
 | `/` | Search; Enter or Escape leaves search editing |
-| Tab / Shift-Tab, left / right | Lesson, Steps, Source, Runtime, Run, Foundations |
+| Tab / Shift-Tab, left / right | Lesson, Steps, Source, Runtime, Run, Foundations, C equivalent, Syscalls |
 | Page Up / Page Down, Home | Scroll content / return to top |
 | `t` | Open local Resh PTY, only if launched with `--terminal` |
 | `q`, Escape, Ctrl-C | Quit catalog |
@@ -108,6 +110,38 @@ running the lab does not. This is a learning environment, not a guarantee of
 containment for hostile code. Debugger/strace behavior may be restricted by
 container policy or emulation; a native Linux VM is best for instruction stepping.
 Rebuild the image after changing assembly source.
+
+### Compare the same command in C
+
+Every lesson has a **C equivalent** tab and a **Syscall map** tab in the web
+catalog, with the same content available in the TUI. Read the English logic
+walkthrough, compare the code, then inspect each syscall's number, argument
+registers, result and error handling. The map is a set of relevant calls,
+not an execution order or a complete `strace`.
+
+The 50 compilable references live in `examples/c/`, with shared checked I/O and
+conversion helpers in `common.h`. In the Linux x86-64 Docker lab above, or on
+Debian/Ubuntu with `gcc` and `libc6-dev` installed:
+
+```sh
+make c
+./build/c/echo hello 'low level'
+./build/c/grep hello < samples/message.txt
+make test-c
+```
+
+`make` still builds only assembly and does not require C. `make c` builds C into
+`build/c/`; `make test-c` exercises the C commands with the same functional suite
+used for assembly. Both suites run when building the Docker image.
+
+The C versions use libc's `syscall(SYS_name, ...)` wrapper, not `printf`, `fopen`
+or a system utility. The wrapper converts negative kernel errors into `-1` plus
+`errno`; assembly checks negative `rax` directly. `strlen`, `memcpy` and `memcmp`
+are user-space operations, not syscalls. C has libc startup and return-from-main
+handling (typically `exit_group`), so full traces and generated ELF layouts are
+not identical to the no-libc assembly versions. Input limits, exit conventions
+and filesystem side effects remain the same. Read the same warnings before
+running either version; neither is a sandbox.
 
 ## Optional Resh integration
 

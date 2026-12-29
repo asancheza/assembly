@@ -66,6 +66,17 @@ test("catalog navigation, source, recipes, progress, keyboard and mobile layout"
     assert.ok(!first.includes("call strlen"));
     assert.match(await page.locator(".part-explanation").textContent(), /byte length/);
     await page.getByRole("button", { name: "Previous part", exact: true }).click();
+    await page.getByRole("button", { name: "Compare with C", exact: true }).click();
+    assert.equal(await page.locator("#tab-c").getAttribute("aria-selected"), "true");
+    assert.match(await page.locator("#panel code").textContent(), /text\(argv\[i\]\)/);
+    assert.match(await page.locator("#panel").textContent(), /returns -1 and sets errno/);
+    await page.getByRole("button", { name: "common.h / shared helpers", exact: true }).click();
+    assert.match(await page.locator("#panel code").textContent(), /SYS_write/);
+    await page.getByRole("button", { name: "echo.c", exact: true }).click();
+    await page.getByRole("button", { name: "Explore syscall map", exact: true }).click();
+    assert.equal(await page.locator(".syscall-card").count(), 2);
+    assert.match(await page.locator('[data-syscall="write"]').textContent(), /rsi: byte buffer address/);
+    await page.locator("#tab-lesson").click();
     await page.keyboard.press("/");
     await page.keyboard.type("getdents");
     assert.equal(await page.locator("#commands a").count(), 1);
@@ -116,6 +127,10 @@ test("catalog navigation, source, recipes, progress, keyboard and mobile layout"
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator("#tab-source").click();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    for (const section of ["c", "syscalls"]) {
+      await page.locator(`#tab-${section}`).click();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(`${host.url}/#echo`);
     await page.locator("#tab-lesson").click();
@@ -209,6 +224,16 @@ test("Pages home links to a subpath-safe, read-only catalog with fifty guided le
         assert.ok(code.includes(lesson.parts[i].code.split("\n")[0]), `${lesson.id} part ${i}`);
         assert.equal(await page.locator(".part-explanation").textContent(), lesson.parts[i].explanation);
       }
+      await page.locator("#tab-c").click();
+      assert.match(await page.locator("#panel code").textContent(), /#include "common.h"/);
+      assert.match(await page.locator(".code-header").textContent(), new RegExp(`examples/c/${lesson.id}\\.c`));
+      assert.equal(await page.locator("#panel .shell").last().textContent(), lesson.run.replaceAll("./build/", "./build/c/"));
+      await page.locator("#tab-syscalls").click();
+      assert.equal(await page.locator(".syscall-card").count(), lesson.syscalls.length);
+      for (const call of lesson.syscall_map) {
+        assert.match(await page.locator(`[data-syscall="${call.name}"]`).textContent(), new RegExp(`rax = ${call.number}`));
+      }
+      await page.locator("#tab-lesson").click();
     }
     await page.locator("#open-terminal").click();
     assert.match(await page.locator("#terminal-help").textContent(), /GitHub Pages serves lessons only/);

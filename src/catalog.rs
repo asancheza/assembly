@@ -92,6 +92,7 @@ pub struct Lesson {
     pub limits: &'static str,
     pub exercise: &'static str,
     pub source: &'static str,
+    pub c_source: &'static str,
 }
 
 #[derive(Serialize)]
@@ -99,6 +100,7 @@ pub struct Entry {
     #[serde(flatten)]
     pub lesson: &'static Lesson,
     pub parts: Vec<crate::parts::Part>,
+    pub syscall_map: Vec<&'static crate::syscalls::Syscall>,
 }
 
 pub fn entries() -> Vec<Entry> {
@@ -107,6 +109,7 @@ pub fn entries() -> Vec<Entry> {
         .map(|lesson| Entry {
             lesson,
             parts: crate::parts::for_lesson(lesson),
+            syscall_map: crate::syscalls::for_lesson(lesson),
         })
         .collect()
 }
@@ -137,6 +140,7 @@ macro_rules! lesson {
             explanation: $explanation, steps: &[$($step),*], build: "make", run: $run,
             expected: $expected, limits: $limits, exercise: $exercise,
             source: include_str!(concat!("../examples/", $id, ".asm")),
+            c_source: include_str!(concat!("../examples/c/", $id, ".c")),
         }
     };
 }

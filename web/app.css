@@ -89,6 +89,16 @@ main { margin-left: var(--sidebar); min-width: 0; }
 .callout p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.8; }
 .exercise { background: var(--accent-bg); border-left-color: var(--accent); }
 .source-tools { display: flex; gap: 8px; margin-bottom: 15px; }
+.comparison-source { min-width: 0; }
+.comparison-source .source-tools { flex-wrap: wrap; }
+.syscall-list { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.syscall-card { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 18px; overflow-wrap: anywhere; }
+.syscall-card h3 { font: 13px var(--mono); margin: 0 0 12px; }
+.syscall-card p, .syscall-arguments { color: var(--muted); font-size: 12px; line-height: 1.8; margin: 0 0 14px; }
+.syscall-card .section-title { margin-top: 18px; }
+.syscall-card p:last-child { margin-bottom: 0; }
+.syscall-arguments { padding-left: 18px; }
+.syscall-arguments code { font: 11px/1.8 var(--mono); }
 .source-tools button[aria-pressed=true] { background: var(--accent-bg); border-color: var(--accent); color: var(--text); }
 .full-source .code-scroll { max-height: 850px; }
 .run-grid { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: 28px; }

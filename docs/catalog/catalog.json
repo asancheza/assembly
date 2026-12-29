@@ -27,6 +27,7 @@
       "limits": "No flags, escape interpretation or -n. All arguments, including -n, print literally.",
       "exercise": "Add a single leading -n option. How do you keep an argument containing spaces intact?",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    mov r14d, 1\n.argument:\n    cmp r14, r12\n    jae .newline\n    cmp r14, 1\n    je .print\n    mov edi, 1\n    lea rsi, [space]\n    mov edx, 1\n    call write_all\n.print:\n    mov rsi, [r13 + r14*8]\n    call strlen\n    mov edi, 1\n    call write_all\n    inc r14\n    jmp .argument\n.newline:\n    mov edi, 1\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    for (int i = 1; i < argc; i++) {\n        if (i > 1) text(\" \");\n        text(argv[i]);\n    }\n    text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Walk the argument pointers",
@@ -51,6 +52,30 @@
           "start_line": 21,
           "end_line": 27,
           "code": ".newline:\n    mov edi, 1\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -79,6 +104,7 @@
       "limits": "Arguments are ignored. No help or version options.",
       "exercise": "Use this executable on the left side of && and ||. Which branch runs?",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    xor eax, eax                ; shell success; arguments intentionally ignored\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(void) { return 0; }\n",
       "parts": [
         {
           "title": "Enter without a C runtime",
@@ -103,6 +129,18 @@
           "start_line": 54,
           "end_line": 57,
           "code": "    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -131,6 +169,7 @@
       "limits": "Arguments are ignored. No diagnostics because this is an intentional negative result.",
       "exercise": "Change the return value to 42 and inspect $?. What happens to values above 255?",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    mov eax, 1                  ; shell failure, not a printed boolean\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(void) { return 1; }\n",
       "parts": [
         {
           "title": "Enter without a C runtime",
@@ -155,6 +194,18 @@
           "start_line": 54,
           "end_line": 57,
           "code": "    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -186,6 +237,7 @@
       "limits": "Physical kernel path, no logical $PWD handling. Paths that exceed 4096 bytes fail explicitly.",
       "exercise": "Run through a symlink and compare this output with the shell's pwd -L and pwd -P.",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rdi, [buffer]\n    mov esi, 4096\n    mov eax, SYS_getcwd\n    syscall\n    test rax, rax\n    js fail\n    lea rsi, [buffer]\n    lea rdx, [rax - 1]           ; getcwd counts the trailing NUL\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    char buffer[4096];\n    long n = checked(syscall(SYS_getcwd, buffer, sizeof buffer));\n    write_all(1, buffer, (size_t)n - 1);\n    text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Ask for a bounded pathname",
@@ -210,6 +262,41 @@
           "start_line": 18,
           "end_line": 22,
           "code": "    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "getcwd",
+          "number": 79,
+          "purpose": "Ask the kernel for the working directory.",
+          "arguments": [
+            "rdi: writable path buffer",
+            "rsi: buffer size (4096)"
+          ],
+          "result": "rax: byte count INCLUDING the NUL terminator; pwd writes count minus one, then LF.",
+          "errors": "Examples: ERANGE, ENOENT. A raw syscall differs from libc getcwd, whose return type is a pointer."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -243,6 +330,7 @@
       "limits": "Zero or one file; no flags, '-' stdin alias or directory handling. Binary bytes are preserved.",
       "exercise": "Add support for multiple files without allocating a buffer for the entire input.",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 2\n    ja usage\n    xor r14d, r14d\n    cmp r12, 1\n    je .read\n    mov rdi, [r13 + 8]\n    xor esi, esi                 ; O_RDONLY\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n.read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close\n    mov rdx, rax\n    mov edi, 1\n    call write_all\n    jmp .read\n.close:\n    cmp r12, 1\n    je .done\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc <= 2);\n    int fd = argc == 2 ? (int)checked(syscall(SYS_open, argv[1], O_RDONLY, 0)) : 0;\n    copy_stream(fd, 1);\n    if (argc == 2) close_fd(fd);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Choose stdin or open one file",
@@ -267,6 +355,64 @@
           "start_line": 30,
           "end_line": 40,
           "code": ".close:\n    cmp r12, 1\n    je .done\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n.done:\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -298,6 +444,7 @@
       "limits": "stdin only, fixed ten-line limit, no flags. One syscall pair per byte is intentionally inefficient.",
       "exercise": "Buffer 4096 bytes and find the tenth LF inside a chunk without printing bytes after it.",
       "source": "%include \"common.inc\"\nsection .bss\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    mov r14d, 10\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n    mov edi, 1\n    mov edx, 1\n    call write_all\n    cmp byte [input], 10\n    jne .read\n    dec r14\n    jnz .read\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char byte;\n    unsigned remaining = 10;\n    while (remaining && read_retry(0, &byte, 1)) {\n        write_all(1, &byte, 1);\n        if (byte == '\\n') remaining--;\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Set the line budget",
@@ -322,6 +469,42 @@
           "start_line": 20,
           "end_line": 26,
           "code": "    cmp byte [input], 10\n    jne .read\n    dec r14\n    jnz .read\n.done:\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -353,6 +536,7 @@
       "limits": "stdin only, last ten lines, at most 64 KiB total input. Larger input exits 2 with a diagnostic.",
       "exercise": "Replace whole-input storage with a ring buffer. How would you bound very long individual lines?",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 65537\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    add rsi, r14\n    mov edx, 65537\n    sub rdx, r14\n    call read_retry\n    test rax, rax\n    js fail\n    jz .scan\n    add r14, rax\n    cmp r14, 65536\n    ja usage\n    jmp .read\n.scan:\n    lea rsi, [buffer]\n    mov r8, r14\n    test r8, r8\n    jz .done\n    dec r8\n    mov r9d, 10\n    cmp byte [rsi + r8], 10\n    jne .back\n    dec r8                      ; do not count a terminal LF as an empty line\n.back:\n    test r8, r8\n    js .start\n    cmp byte [rsi + r8], 10\n    jne .previous\n    dec r9\n    jz .found\n.previous:\n    dec r8\n    jmp .back\n.found:\n    inc r8\n    jmp .output\n.start:\n    xor r8d, r8d\n.output:\n    add rsi, r8\n    mov rdx, r14\n    sub rdx, r8\n    mov edi, 1\n    call write_all\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char buffer[65537];\n    size_t length = read_bounded(buffer, 65536), start = 0;\n    size_t i = length;\n    if (i && buffer[i - 1] == '\\n') i--;\n    unsigned remaining = 10;\n    while (i) {\n        if (buffer[--i] == '\\n' && !--remaining) { start = i + 1; break; }\n    }\n    write_all(1, buffer + start, length - start);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Fill a bounded buffer",
@@ -386,6 +570,42 @@
           "end_line": 56,
           "code": ".found:\n    inc r8\n    jmp .output\n.start:\n    xor r8d, r8d\n.output:\n    add rsi, r8\n    mov rdx, r14\n    sub rdx, r8\n    mov edi, 1\n    call write_all\n.done:\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -416,6 +636,7 @@
       "limits": "stdin byte count only; no word/line counts, labels or flags. UTF-8 characters may occupy multiple bytes.",
       "exercise": "Add a line-feed counter without assuming that each read ends on a line boundary.",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .print\n    add r14, rax\n    jc fail\n    jmp .read\n.print:\n    mov rax, r14\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char buffer[4096];\n    uint64_t total = 0;\n    size_t n;\n    while ((n = read_retry(0, buffer, sizeof buffer))) {\n        if (UINT64_MAX - total < n) report(1);\n        total += n;\n    }\n    print_uint(total);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Initialize a wide counter",
@@ -440,6 +661,42 @@
           "start_line": 20,
           "end_line": 24,
           "code": ".print:\n    mov rax, r14\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -471,6 +728,7 @@
       "limits": "Literal, case-sensitive bytes; stdin only; one pattern; no regex or options. Maximum line length is 8192 bytes including LF. Status 1 means no match OR an I/O failure; 2 means invalid arguments/oversized line.",
       "exercise": "Add -i for ASCII only, then explain why Unicode case folding requires a different design.",
       "source": "%include \"common.inc\"\nsection .bss\nline: resb 8192\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov rbp, rdx                ; literal pattern length\n    xor r14d, r14d              ; current line length\n    mov ebx, 1                  ; grep: 1=no match, 0=match\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp r14, 8192\n    jae usage                   ; reject oversized lines, never truncate\n    mov al, [input]\n    lea rdi, [line]\n    mov [rdi + r14], al\n    inc r14\n    cmp al, 10\n    jne .read\n    call match_line\n    xor r14d, r14d\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    call match_line\n.done:\n    mov eax, ebx\n    ret\n\nmatch_line:\n    mov r8, r14\n    lea rdi, [line]\n    cmp byte [rdi + r8 - 1], 10\n    jne .length\n    dec r8                      ; newline is not part of the match\n.length:\n    cmp rbp, r8\n    ja .return\n    sub r8, rbp\n    xor r9d, r9d\n    mov r10, [r13 + 8]\n.position:\n    xor edx, edx\n.compare:\n    cmp rdx, rbp\n    je .matched\n    lea rax, [r9 + rdx]\n    mov al, [rdi + rax]\n    cmp al, [r10 + rdx]\n    jne .next\n    inc rdx\n    jmp .compare\n.next:\n    inc r9\n    cmp r9, r8\n    jbe .position\n.return:\n    ret\n.matched:\n    xor ebx, ebx\n    mov edi, 1\n    lea rsi, [line]\n    mov rdx, r14\n    jmp write_all\n",
+      "c_source": "#include \"common.h\"\nstatic int emit_match(const unsigned char *line, size_t length, const char *pattern) {\n    size_t payload = length - (line[length - 1] == '\\n'), wanted = strlen(pattern);\n    if (wanted > payload) return 0;\n    for (size_t i = 0; i <= payload - wanted; i++) {\n        if (!memcmp(line + i, pattern, wanted)) {\n            write_all(1, line, length);\n            return 1;\n        }\n    }\n    return 0;\n}\nint main(int argc, char **argv) {\n    require(argc == 2);\n    unsigned char line[8192], byte;\n    size_t length = 0;\n    int matched = 0;\n    while (read_retry(0, &byte, 1)) {\n        require(length < sizeof line);\n        line[length++] = byte;\n        if (byte == '\\n') {\n            matched |= emit_match(line, length, argv[1]);\n            length = 0;\n        }\n    }\n    if (length) matched |= emit_match(line, length, argv[1]);\n    return !matched;\n}\n",
       "parts": [
         {
           "title": "Keep the pattern and result state",
@@ -520,6 +778,42 @@
           "end_line": 75,
           "code": ".matched:\n    xor ebx, ebx\n    mov edi, 1\n    lea rsi, [line]\n    mov rdx, r14\n    jmp write_all"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -549,6 +843,7 @@
       "limits": "Zero or one argument, no flags. Direct invocation floods the terminal until Ctrl-C.",
       "exercise": "Batch many lines into one buffer and compare syscall counts with strace -c.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    ja usage\n.loop:\n    cmp r12, 1\n    je .default\n    mov rsi, [r13 + 8]\n    call strlen\n    jmp .write\n.default:\n    lea rsi, [answer]\n    mov edx, 1\n.write:\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    jmp .loop\nsection .rodata\nanswer: db 'y'\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc <= 2);\n    for (;;) { text(argc == 2 ? argv[1] : \"y\"); text(\"\\n\"); }\n}\n",
       "parts": [
         {
           "title": "Validate the interface",
@@ -573,6 +868,30 @@
           "start_line": 15,
           "end_line": 21,
           "code": ".write:\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    jmp .loop"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -606,6 +925,7 @@
       "limits": "Exactly one new file, no append flag, refuses existing files. Not transactional; partial files can remain on I/O failure.",
       "exercise": "Add append mode as an explicit option and document how it changes open flags.",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 193                ; exclusive creation, unlike GNU tee truncation\n    mov edx, 420\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close\n    mov r15, rax\n    mov rdi, r14\n    mov rdx, r15\n    call write_all\n    mov edi, 1\n    lea rsi, [buffer]\n    mov rdx, r15\n    call write_all\n    jmp .read\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    int fd = (int)checked(syscall(SYS_open, argv[1],\n                                 O_WRONLY | O_CREAT | O_EXCL, 0644));\n    unsigned char buffer[4096];\n    size_t n;\n    while ((n = read_retry(0, buffer, sizeof buffer))) {\n        write_all(fd, buffer, n);\n        write_all(1, buffer, n);\n    }\n    close_fd(fd);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Create a new output file",
@@ -639,6 +959,64 @@
           "end_line": 40,
           "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -671,6 +1049,7 @@
       "limits": "Unsorted, nonrecursive, one directory, no flags or metadata. Hidden names omitted. Newlines/control bytes in filenames are emitted literally; use trusted lab directories.",
       "exercise": "Show hidden entries except '.' and '..'. Why would sorting require more memory?",
       "source": "%include \"common.inc\"\nsection .rodata\ndot: db '.', 0\nsection .bss\nbuffer: resb 8192\nsection .text\nmain:\n    cmp r12, 2\n    ja usage\n    lea rdi, [dot]\n    cmp r12, 1\n    je .open\n    mov rdi, [r13 + 8]\n.open:\n    mov esi, 65536              ; O_RDONLY | O_DIRECTORY\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n.read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 8192\n    mov eax, SYS_getdents64\n    syscall\n    cmp rax, -4\n    je .read\n    test rax, rax\n    js fail\n    jz .close\n    lea r15, [buffer]\n    lea rbx, [r15 + rax]\n.entry:\n    ; linux_dirent64: d_reclen at +16 (u16), d_name at +19.\n    movzx ebp, word [r15 + 16]\n    cmp ebp, 20\n    jb fail\n    lea rax, [r15 + rbp]\n    cmp rax, rbx\n    ja fail\n    cmp byte [r15 + 19], '.'\n    je .skip\n    lea rsi, [r15 + 19]\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n.skip:\n    add r15, rbp\n    cmp r15, rbx\n    jb .entry\n    jmp .read\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc <= 2);\n    int fd = (int)checked(syscall(SYS_open, argc == 2 ? argv[1] : \".\",\n                                  O_RDONLY | O_DIRECTORY, 0));\n    unsigned char buffer[8192];\n    for (;;) {\n        long n;\n        do { n = syscall(SYS_getdents64, fd, buffer, sizeof buffer); }\n        while (n < 0 && errno == EINTR);\n        checked(n);\n        if (!n) break;\n        for (size_t offset = 0; offset < (size_t)n;) {\n            uint16_t length;\n            memcpy(&length, buffer + offset + 16, sizeof length);\n            if (length < 20 || length > (size_t)n - offset) report(1);\n            char *name = (char *)buffer + offset + 19;\n            if (*name != '.') { text(name); text(\"\\n\"); }\n            offset += length;\n        }\n    }\n    close_fd(fd);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Open a directory descriptor",
@@ -712,6 +1091,64 @@
           "end_line": 63,
           "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "getdents64",
+          "number": 217,
+          "purpose": "Read variable-length directory entries into a byte buffer.",
+          "arguments": [
+            "rdi: opened directory fd",
+            "rsi: writable entry buffer",
+            "rdx: capacity (8192)"
+          ],
+          "result": "rax: bytes returned; 0 means end of directory. d_reclen is at +16 and d_name at +19 in each record.",
+          "errors": "EINTR: retry. Other errors or invalid record bounds exit 1. ls skips names starting with '.' and does not sort."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -742,6 +1179,7 @@
       "limits": "Create-if-missing only. Unlike real touch, it does not update timestamps on existing files. Follows symlinks, no flags.",
       "exercise": "Investigate utimensat and add a separate timestamp-updating lesson.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 65                 ; O_WRONLY | O_CREAT; never O_TRUNC\n    mov edx, 420                ; 0644, filtered by umask\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, rax\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    int fd = (int)checked(syscall(SYS_open, argv[1], O_WRONLY | O_CREAT, 0644));\n    close_fd(fd);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Select nontruncating creation flags",
@@ -766,6 +1204,40 @@
           "start_line": 13,
           "end_line": 19,
           "code": "    mov rdi, rax\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -796,6 +1268,7 @@
       "limits": "One directory, no -p, no recursive creation or custom mode. Existing directories are errors.",
       "exercise": "Compare resulting modes under umask 022 and 077 in a disposable directory.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 493                ; 0755, filtered by umask\n    mov eax, SYS_mkdir\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    checked(syscall(SYS_mkdir, argv[1], 0755));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Pass a pathname and a mode",
@@ -812,6 +1285,29 @@
           "start_line": 8,
           "end_line": 13,
           "code": "    mov eax, SYS_mkdir\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "mkdir",
+          "number": 83,
+          "purpose": "Create one directory.",
+          "arguments": [
+            "rdi: pathname",
+            "rsi: mode 0755, filtered by umask"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EEXIST, ENOENT for a missing parent, EACCES. No recursive parent creation."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -841,6 +1337,7 @@
       "limits": "Destructive: one empty directory only. No recursion, flags or confirmation.",
       "exercise": "Try a nonempty directory and inspect the errno with strace. Do not add recursive deletion yet.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov eax, SYS_rmdir\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    checked(syscall(SYS_rmdir, argv[1]));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Select one directory name",
@@ -857,6 +1354,28 @@
           "start_line": 7,
           "end_line": 12,
           "code": "    mov eax, SYS_rmdir\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "rmdir",
+          "number": 84,
+          "purpose": "Remove one empty directory.",
+          "arguments": [
+            "rdi: pathname"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: ENOTEMPTY, ENOTDIR, ENOENT. No recursive deletion."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -887,6 +1406,7 @@
       "limits": "Destructive, no confirmation or trash. One path, no -f or recursion. Never use important files.",
       "exercise": "Hold a file descriptor open in another process, unlink the file, and observe that it remains readable.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov eax, SYS_unlink\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    checked(syscall(SYS_unlink, argv[1]));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Select one name to unlink",
@@ -903,6 +1423,28 @@
           "start_line": 7,
           "end_line": 12,
           "code": "    mov eax, SYS_unlink\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "unlink",
+          "number": 87,
+          "purpose": "Remove one filesystem name.",
+          "arguments": [
+            "rdi: pathname"
+          ],
+          "result": "rax: 0 on success; open descriptors and other hard links can keep data alive.",
+          "errors": "Examples: ENOENT, EISDIR, EACCES. This rm never recurses."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -936,6 +1478,7 @@
       "limits": "One source, one new destination; no overwrite, directories, metadata preservation, sparse-file optimization or rollback. Partial new files may remain after failure.",
       "exercise": "Explain why checking destination existence before opening it would introduce a race.",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    xor esi, esi\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n    mov rdi, [r13 + 16]\n    mov esi, 193                ; O_WRONLY | O_CREAT | O_EXCL: no overwrite\n    mov edx, 420\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r15, rax\n.read:\n    mov rdi, r14\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .close\n    mov rdi, r15\n    mov rdx, rax\n    call write_all\n    jmp .read\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, r15\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 3);\n    int source = (int)checked(syscall(SYS_open, argv[1], O_RDONLY, 0));\n    int destination = (int)checked(syscall(SYS_open, argv[2],\n                                          O_WRONLY | O_CREAT | O_EXCL, 0644));\n    copy_stream(source, destination);\n    close_fd(source);\n    close_fd(destination);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Open the source",
@@ -969,6 +1512,64 @@
           "end_line": 47,
           "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, r15\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -998,6 +1599,7 @@
       "limits": "Destructive: rename CAN replace an existing destination. Same filesystem only, two literal paths, no flags or GNU move-into-directory behavior.",
       "exercise": "Study renameat2 with RENAME_NOREPLACE to implement an explicit no-overwrite variant.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    mov rsi, [r13 + 16]\n    mov eax, SYS_rename\n    syscall                     ; same filesystem only; CAN replace a destination\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 3);\n    checked(syscall(SYS_rename, argv[1], argv[2]));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Pass the old and new names",
@@ -1014,6 +1616,29 @@
           "start_line": 8,
           "end_line": 13,
           "code": "    mov eax, SYS_rename\n    syscall                     ; same filesystem only; CAN replace a destination\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "rename",
+          "number": 82,
+          "purpose": "Move a directory entry on the same filesystem.",
+          "arguments": [
+            "rdi: old pathname",
+            "rsi: new pathname"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EXDEV, ENOENT, EACCES. Can replace an existing destination; no cross-filesystem copy fallback."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1044,6 +1669,7 @@
       "limits": "Print-only; no variable assignment or command execution. Your real environment may contain secrets: do not share its output.",
       "exercise": "Implement printenv NAME by matching the bytes before '='.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea r14, [r13 + r12*8 + 8]  ; skip argv and its terminating NULL\n.next:\n    mov rsi, [r14]\n    test rsi, rsi\n    jz .done\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    add r14, 8\n    jmp .next\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    for (char **entry = environ; *entry; entry++) { text(*entry); text(\"\\n\"); }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Find envp on the entry stack",
@@ -1068,6 +1694,30 @@
           "start_line": 17,
           "end_line": 21,
           "code": "    add r14, 8\n    jmp .next\n.done:\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1098,6 +1748,7 @@
       "limits": "System name only, no flags or -a. These offsets are for the Linux ABI used here.",
       "exercise": "Print machine at offset 260. Compare it in an emulated x86-64 container and on its host.",
       "source": "%include \"common.inc\"\nsection .bss\nuts: resb 390\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail\n    lea rsi, [uts]              ; six 65-byte fields; first is sysname\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    struct utsname info;\n    checked(syscall(SYS_uname, &info));\n    text(info.sysname);\n    text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Allocate and fill a kernel structure",
@@ -1122,6 +1773,40 @@
           "start_line": 17,
           "end_line": 21,
           "code": "    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "uname",
+          "number": 63,
+          "purpose": "Read kernel and machine identity, not a configuration file.",
+          "arguments": [
+            "rdi: writable 390-byte Linux utsname structure"
+          ],
+          "result": "rax: 0; sysname at +0, nodename at +65, machine at +260, each a 65-byte field.",
+          "errors": "A negative errno exits 1. The chosen field depends on uname, hostname or arch."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1152,6 +1837,7 @@
       "limits": "Read-only hostname display, no DNS lookup or hostname changes.",
       "exercise": "Explain why hostname and a machine's public DNS name do not have to match.",
       "source": "%include \"common.inc\"\nsection .bss\nuts: resb 390\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail\n    lea rsi, [uts + 65]         ; nodename, not sysname\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    struct utsname info;\n    checked(syscall(SYS_uname, &info));\n    text(info.nodename);\n    text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Allocate and fill a kernel structure",
@@ -1176,6 +1862,40 @@
           "start_line": 17,
           "end_line": 21,
           "code": "    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "uname",
+          "number": 63,
+          "purpose": "Read kernel and machine identity, not a configuration file.",
+          "arguments": [
+            "rdi: writable 390-byte Linux utsname structure"
+          ],
+          "result": "rax: 0; sysname at +0, nodename at +65, machine at +260, each a 65-byte field.",
+          "errors": "A negative errno exits 1. The chosen field depends on uname, hostname or arch."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1207,6 +1927,7 @@
       "limits": "Equivalent to the numeric real UID only, not full GNU id output. No groups, names, flags or effective UID.",
       "exercise": "Add geteuid and explain when real and effective IDs can differ without changing privileges.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    mov eax, SYS_getuid\n    syscall\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    print_uint((uint64_t)checked(syscall(SYS_getuid)));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Validate the simplified interface",
@@ -1231,6 +1952,38 @@
           "start_line": 8,
           "end_line": 10,
           "code": "    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "getuid",
+          "number": 102,
+          "purpose": "Read the real numeric user ID.",
+          "arguments": [],
+          "result": "rax: real UID; no username lookup and no group list.",
+          "errors": "This Linux syscall is always successful; decimal formatting and output can still fail."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1261,6 +2014,7 @@
       "limits": "One integer from 0 to 86400; no suffixes, fractions or multiple durations. Default terminating signals still terminate the process.",
       "exercise": "Add millisecond input while keeping tv_nsec below one billion.",
       "source": "%include \"common.inc\"\nsection .bss\nrequest: resq 2\nremaining: resq 2\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], 0\n    je usage\n    xor eax, eax\n.digit:\n    movzx edx, byte [rsi]\n    test dl, dl\n    jz .wait\n    sub edx, '0'\n    cmp edx, 9\n    ja usage\n    imul rax, 10\n    add rax, rdx\n    cmp rax, 86400              ; bound arithmetic and accidental long sleeps\n    ja usage\n    inc rsi\n    jmp .digit\n.wait:\n    mov [request], rax\n.retry:\n    lea rdi, [request]\n    lea rsi, [remaining]\n    mov eax, SYS_nanosleep\n    syscall\n    cmp rax, -4\n    je .interrupted\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n.interrupted:\n    mov rax, [remaining]\n    mov [request], rax\n    mov rax, [remaining + 8]\n    mov [request + 8], rax\n    jmp .retry\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    struct timespec request = { .tv_sec = (time_t)parse_uint(argv[1], 86400) };\n    struct timespec remaining;\n    while (syscall(SYS_nanosleep, &request, &remaining) < 0) {\n        if (errno != EINTR) report(1);\n        request = remaining;\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Require a nonempty duration",
@@ -1294,6 +2048,29 @@
           "end_line": 44,
           "code": ".interrupted:\n    mov rax, [remaining]\n    mov [request], rax\n    mov rax, [remaining + 8]\n    mov [request + 8], rax\n    jmp .retry"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "nanosleep",
+          "number": 35,
+          "purpose": "Suspend execution for the requested interval.",
+          "arguments": [
+            "rdi: timespec { seconds, nanoseconds } address",
+            "rsi: remaining timespec address"
+          ],
+          "result": "rax: 0 when the interval has elapsed.",
+          "errors": "EINTR: copy the remaining interval into the request and retry. Other errors exit 1."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -1322,6 +2099,7 @@
       "limits": "ANSI terminals only; no terminfo lookup, scrollback clearing or terminal capability negotiation.",
       "exercise": "Redirect output to a lab file and inspect the bytes with od -An -tx1.",
       "source": "%include \"common.inc\"\nsection .rodata\nsequence: db 27, '[2J', 27, '[H'\nsequence_len equ $ - sequence\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rsi, [sequence]\n    mov edx, sequence_len\n    mov edi, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    text(\"\\033[2J\\033[H\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Encode terminal instructions as bytes",
@@ -1346,6 +2124,30 @@
           "start_line": 11,
           "end_line": 14,
           "code": "    mov edi, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1376,6 +2178,7 @@
       "limits": "One nonempty literal name, no flags or command execution. Missing names return 1 without a diagnostic. Environment values may contain secrets.",
       "exercise": "Add support for multiple names and decide how to combine their exit statuses.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    test rdx, rdx\n    jz usage\n    mov rbp, rdx\n    lea r14, [r13 + r12*8 + 8]\n.entry:\n    mov r15, [r14]\n    test r15, r15\n    jz .absent\n    mov rsi, [r13 + 8]\n    xor r8d, r8d\n.compare:\n    cmp r8, rbp\n    je .separator\n    mov al, [r15 + r8]\n    cmp al, [rsi + r8]\n    jne .next\n    inc r8\n    jmp .compare\n.separator:\n    cmp byte [r15 + rbp], '='\n    jne .next\n    lea rsi, [r15 + rbp + 1]\n    call strlen\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n.next:\n    add r14, 8\n    jmp .entry\n.absent:\n    mov eax, 1\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2 && argv[1][0]);\n    size_t length = strlen(argv[1]);\n    for (char **entry = environ; *entry; entry++) {\n        if (!strncmp(*entry, argv[1], length) && (*entry)[length] == '=') {\n            text(*entry + length + 1);\n            text(\"\\n\");\n            return 0;\n        }\n    }\n    return 1;\n}\n",
       "parts": [
         {
           "title": "Locate the environment array",
@@ -1409,6 +2212,30 @@
           "end_line": 43,
           "code": ".next:\n    add r14, 8\n    jmp .entry\n.absent:\n    mov eax, 1\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -1439,6 +2266,7 @@
       "limits": "No arguments or flags. The result is the process-visible Linux machine field, not hardware detection.",
       "exercise": "Compare arch, uname -m and the host's architecture outside an amd64 container.",
       "source": "%include \"common.inc\"\nsection .bss\nuts: resb 390\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea rdi, [uts]\n    mov eax, SYS_uname\n    syscall\n    test rax, rax\n    js fail\n.machine:\n    lea rsi, [uts + 260]        ; fifth 65-byte field: machine\n    call strlen\n    mov edi, 1\n    call write_all\n.finish:\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    struct utsname info;\n    checked(syscall(SYS_uname, &info));\n    text(info.machine);\n    text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Fill the complete uname structure",
@@ -1463,6 +2291,40 @@
           "start_line": 18,
           "end_line": 23,
           "code": ".finish:\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "uname",
+          "number": 63,
+          "purpose": "Read kernel and machine identity, not a configuration file.",
+          "arguments": [
+            "rdi: writable 390-byte Linux utsname structure"
+          ],
+          "result": "rax: 0; sysname at +0, nodename at +65, machine at +260, each a 65-byte field.",
+          "errors": "A negative errno exits 1. The chosen field depends on uname, hostname or arch."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1494,6 +2356,7 @@
       "limits": "Equivalent in intent to date +%s only. No flags, timezone conversion, nanoseconds or clock setting. Assumes a nonnegative epoch time.",
       "exercise": "Use clock_gettime to inspect nanoseconds and compare realtime with a monotonic clock.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n.clock:\n    xor edi, edi               ; NULL: return seconds without writing through a pointer\n    mov eax, SYS_time\n    syscall\n    test rax, rax\n    js fail\n.display:\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    print_uint((uint64_t)checked(syscall(SYS_time, NULL)));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Keep the interface explicit",
@@ -1518,6 +2381,40 @@
           "start_line": 12,
           "end_line": 15,
           "code": ".display:\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "time",
+          "number": 201,
+          "purpose": "Read Unix epoch seconds.",
+          "arguments": [
+            "rdi: NULL / no additional memory output"
+          ],
+          "result": "rax: seconds since 1970-01-01 UTC, not formatted local time.",
+          "errors": "A negative result exits 1. Calendar/timezone conversion is not part of this lesson."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1549,6 +2446,7 @@
       "limits": "Uptime seconds only, not load averages, users or a formatted duration. Uses the kernel's process-visible uptime.",
       "exercise": "Convert seconds into days, hours and minutes using integer quotient and remainder.",
       "source": "%include \"common.inc\"\nsection .bss\ninfo: resb 112\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n.query:\n    lea rdi, [info]\n    mov eax, SYS_sysinfo\n    syscall\n    test rax, rax\n    js fail\n.display:\n    mov rax, [info]            ; first signed long: seconds since boot\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    struct sysinfo info;\n    checked(syscall(SYS_sysinfo, &info));\n    print_uint((uint64_t)info.uptime);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Choose a read-only query",
@@ -1573,6 +2471,40 @@
           "start_line": 14,
           "end_line": 18,
           "code": ".display:\n    mov rax, [info]            ; first signed long: seconds since boot\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "sysinfo",
+          "number": 99,
+          "purpose": "Obtain kernel statistics in a binary structure.",
+          "arguments": [
+            "rdi: writable 112-byte Linux x86-64 sysinfo structure"
+          ],
+          "result": "rax: 0. uptime reads the first signed long: seconds since boot.",
+          "errors": "A negative errno exits 1; only uptime is displayed, not load averages or memory statistics."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1604,6 +2536,7 @@
       "limits": "One symlink, no flags or canonicalization. Prints a relative target literally, even if dangling. Refuses a full buffer; the example recipe creates a new symlink.",
       "exercise": "Compare reading a link's text with resolving it through each parent directory.",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    lea rsi, [buffer]\n    mov edx, 4096\n    mov eax, SYS_readlink\n    syscall\n.length:\n    test rax, rax\n    js fail\n    cmp rax, 4096              ; full buffer could mean truncation\n    jae fail\n    mov rdx, rax\n    mov edi, 1\n    call write_all\n.finish:\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    char buffer[4096];\n    long n = checked(syscall(SYS_readlink, argv[1], buffer, sizeof buffer));\n    if ((size_t)n == sizeof buffer) report(1);\n    write_all(1, buffer, (size_t)n);\n    text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Supply pointer and capacity",
@@ -1628,6 +2561,42 @@
           "start_line": 21,
           "end_line": 26,
           "code": ".finish:\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "readlink",
+          "number": 89,
+          "purpose": "Copy a symlink's target bytes without following it.",
+          "arguments": [
+            "rdi: symlink pathname",
+            "rsi: writable target buffer",
+            "rdx: capacity (4096)"
+          ],
+          "result": "rax: bytes copied, with NO NUL terminator. The lesson adds LF.",
+          "errors": "Examples: EINVAL, ENOENT. A result equal to capacity may be truncated and is reported as an error."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1658,6 +2627,7 @@
       "limits": "One source and one new hard-link name, same filesystem. No directory links or flags. Later content changes through either name affect the same file.",
       "exercise": "Compare inode numbers with system stat, then unlink one name and read the other.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n.paths:\n    mov rdi, [r13 + 8]\n    mov rsi, [r13 + 16]\n    mov eax, SYS_link\n    syscall\n.result:\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 3);\n    checked(syscall(SYS_link, argv[1], argv[2]));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Require two pathnames",
@@ -1682,6 +2652,29 @@
           "start_line": 11,
           "end_line": 15,
           "code": ".result:\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "link",
+          "number": 86,
+          "purpose": "Create a second hard-link name for the same inode.",
+          "arguments": [
+            "rdi: existing pathname",
+            "rsi: new pathname"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EEXIST, EXDEV, EPERM. Not a symlink and not a byte copy."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1712,6 +2705,7 @@
       "limits": "Modifies permissions. Exactly three octal digits 000..777; no symbolic modes, special bits, recursion or flags. Follows symlinks.",
       "exercise": "Explain why mode 640 means owner read/write, group read, and no permissions for others.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    cmp rdx, 3\n    jne usage\n    xor r14d, r14d\n    xor r8d, r8d\n.digit:\n    movzx eax, byte [rsi + r8]\n    sub eax, '0'\n    cmp eax, 7\n    ja usage\n    shl r14d, 3                ; multiply octal accumulator by eight\n    add r14d, eax\n    inc r8\n    cmp r8, 3\n    jb .digit\n.apply:\n    mov rdi, [r13 + 16]\n    mov rsi, r14\n    mov eax, SYS_chmod\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 3 && strlen(argv[1]) == 3);\n    unsigned mode = 0;\n    for (size_t i = 0; i < 3; i++) {\n        unsigned digit = (unsigned char)argv[1][i] - '0';\n        require(digit <= 7);\n        mode = mode * 8 + digit;\n    }\n    checked(syscall(SYS_chmod, argv[2], mode));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Validate a three-digit mode",
@@ -1736,6 +2730,29 @@
           "start_line": 22,
           "end_line": 30,
           "code": ".apply:\n    mov rdi, [r13 + 16]\n    mov rsi, r14\n    mov eax, SYS_chmod\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "chmod",
+          "number": 90,
+          "purpose": "Change permission bits for a pathname.",
+          "arguments": [
+            "rdi: pathname",
+            "rsi: three validated octal digits decoded to a mode"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EPERM, ENOENT, EACCES. The path is followed; no recursive operation or symbolic modes."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1767,6 +2784,7 @@
       "limits": "Prints st_size only, follows symlinks, no flags. For directories/devices this field need not mean readable content length. Architecture-specific offsets.",
       "exercise": "Inspect st_mode without assuming the in-memory structure matches a C layout on every platform.",
       "source": "%include \"common.inc\"\nsection .bss\nmetadata: resb 144\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n.query:\n    mov rdi, [r13 + 8]\n    lea rsi, [metadata]\n    mov eax, SYS_stat\n    syscall\n    test rax, rax\n    js fail\n.display:\n    mov rax, [metadata + 48]   ; Linux x86-64 struct stat: signed st_size\n    test rax, rax\n    js fail\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    struct stat metadata;\n    checked(syscall(SYS_stat, argv[1], &metadata));\n    if (metadata.st_size < 0) report(1);\n    print_uint((uint64_t)metadata.st_size);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Require one pathname",
@@ -1791,6 +2809,41 @@
           "start_line": 15,
           "end_line": 21,
           "code": ".display:\n    mov rax, [metadata + 48]   ; Linux x86-64 struct stat: signed st_size\n    test rax, rax\n    js fail\n    call print_uint\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "stat",
+          "number": 4,
+          "purpose": "Read metadata for a pathname, following symlinks.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: writable 144-byte Linux x86-64 stat structure"
+          ],
+          "result": "rax: 0; st_size is at byte offset 48 in the output structure.",
+          "errors": "Examples: ENOENT, EACCES. stat reports failure for a negative file size too."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1822,6 +2875,7 @@
       "limits": "stdin only, byte reversal rather than Unicode character reversal. Up to 8192 bytes per line excluding LF; longer lines exit 2. One write per byte is intentionally simple.",
       "exercise": "Reverse the payload in memory and write it once. What extra work would UTF-8 reversal require?",
       "source": "%include \"common.inc\"\nsection .bss\nline: resb 8192\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp byte [input], 10\n    je .line\n    cmp r14, 8192\n    jae usage\n    lea rsi, [line]\n    mov al, [input]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read\n.line:\n    call reverse\n    lea rsi, [newline]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp .read\n.eof:\n    call reverse\n    xor eax, eax\n    ret\n\nreverse:\n    test r14, r14\n    jz .done\n    dec r14\n    lea rsi, [line]\n    add rsi, r14\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp reverse\n.done:\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char line[8192], byte;\n    size_t length = 0;\n    while (read_retry(0, &byte, 1)) {\n        if (byte == '\\n') {\n            while (length) write_all(1, &line[--length], 1);\n            text(\"\\n\");\n        } else {\n            require(length < sizeof line);\n            line[length++] = byte;\n        }\n    }\n    while (length) write_all(1, &line[--length], 1);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Start an empty line buffer",
@@ -1855,6 +2909,42 @@
           "end_line": 50,
           "code": "reverse:\n    test r14, r14\n    jz .done\n    dec r14\n    lea rsi, [line]\n    add rsi, r14\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp reverse\n.done:\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -1885,6 +2975,7 @@
       "limits": "Fixed ASCII lowercase-to-uppercase mapping, stdin only, no sets, deletion, squeezing, flags or locale/Unicode case folding.",
       "exercise": "Add a separate ROT13 transformation without changing digits or punctuation.",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n.read:\n    xor edi, edi\n    lea rsi, [buffer]\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n    mov r14, rax\n    xor r8d, r8d\n.convert:\n    cmp byte [rsi + r8], 'a'\n    jb .next\n    cmp byte [rsi + r8], 'z'\n    ja .next\n    sub byte [rsi + r8], 32\n.next:\n    inc r8\n    cmp r8, r14\n    jb .convert\n.write:\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char buffer[4096];\n    size_t n;\n    while ((n = read_retry(0, buffer, sizeof buffer))) {\n        for (size_t i = 0; i < n; i++)\n            if (buffer[i] >= 'a' && buffer[i] <= 'z') buffer[i] -= 32;\n        write_all(1, buffer, n);\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Read a bounded chunk",
@@ -1909,6 +3000,42 @@
           "start_line": 28,
           "end_line": 35,
           "code": ".write:\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1940,6 +3067,7 @@
       "limits": "Fixed first field with a tab delimiter, stdin only, no -f/-d options. Operates on bytes; does not parse quoted CSV.",
       "exercise": "Accept a field number and explain how consecutive tabs represent empty fields.",
       "source": "%include \"common.inc\"\nsection .bss\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n.classify:\n    cmp byte [input], 10\n    je .newline\n    cmp byte [input], 9\n    je .skip\n    test r14, r14\n    jnz .read\n.write:\n    mov edi, 1\n    mov edx, 1\n    call write_all\n    jmp .read\n.skip:\n    mov r14d, 1\n    jmp .read\n.newline:\n    xor r14d, r14d\n    jmp .write\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char byte;\n    int skip = 0;\n    while (read_retry(0, &byte, 1)) {\n        if (byte == '\\n') { skip = 0; write_all(1, &byte, 1); }\n        else if (byte == '\\t') skip = 1;\n        else if (!skip) write_all(1, &byte, 1);\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Keep one bit of line state",
@@ -1964,6 +3092,42 @@
           "start_line": 29,
           "end_line": 37,
           "code": ".skip:\n    mov r14d, 1\n    jmp .read\n.newline:\n    xor r14d, r14d\n    jmp .write\n.done:\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -1995,6 +3159,7 @@
       "limits": "stdin only, eight-column tab stops, bytes counted as columns. No flags, backspace/carriage-return interpretation or Unicode display-width handling.",
       "exercise": "Add backspace handling and explain why terminal display width differs from UTF-8 byte length.",
       "source": "%include \"common.inc\"\nsection .rodata\nspaces: times 8 db ' '\nsection .bss\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n.classify:\n    cmp byte [input], 9\n    je .tab\n    inc r14\n    and r14, 7\n    cmp byte [input], 10\n    jne .write\n    xor r14d, r14d\n.write:\n    mov edi, 1\n    mov edx, 1\n    call write_all\n    jmp .read\n.tab:\n    mov edx, 8\n    sub rdx, r14\n    xor r14d, r14d\n    lea rsi, [spaces]\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char byte;\n    unsigned column = 0;\n    while (read_retry(0, &byte, 1)) {\n        if (byte == '\\t') { write_all(1, \"        \", 8 - column); column = 0; }\n        else {\n            column = byte == '\\n' ? 0 : (column + 1) % 8;\n            write_all(1, &byte, 1);\n        }\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Track a bounded column remainder",
@@ -2019,6 +3184,42 @@
           "start_line": 32,
           "end_line": 42,
           "code": ".tab:\n    mov edx, 8\n    sub rdx, r14\n    xor r14d, r14d\n    lea rsi, [spaces]\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -2050,6 +3251,7 @@
       "limits": "Fixed width 40 bytes, stdin only, no flags or word wrapping. May split UTF-8 encodings; tabs and control bytes each count as one.",
       "exercise": "Make the width configurable, then add a word-aware mode with an explicit buffer bound.",
       "source": "%include \"common.inc\"\nsection .bss\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .done\n.column:\n    cmp byte [input], 10\n    je .reset\n    cmp r14, 40\n    jb .character\n    mov edi, 1\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor r14d, r14d\n.character:\n    inc r14\n    jmp .write\n.reset:\n    xor r14d, r14d\n.write:\n    lea rsi, [input]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char byte;\n    unsigned column = 0;\n    while (read_retry(0, &byte, 1)) {\n        if (byte == '\\n') column = 0;\n        else {\n            if (column == 40) { text(\"\\n\"); column = 0; }\n            column++;\n        }\n        write_all(1, &byte, 1);\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Read without buffering the line",
@@ -2083,6 +3285,42 @@
           "end_line": 40,
           "code": ".write:\n    lea rsi, [input]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n    jmp .read\n.done:\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2112,6 +3350,7 @@
       "limits": "One literal path, no suffix stripping or flags. All-slash paths normalize to '/'; empty input produces an empty line.",
       "exercise": "Add optional suffix removal without modifying the original argv string.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov r14, rdx\n.trim:\n    cmp r14, 1\n    jbe .find\n    cmp byte [rsi + r14 - 1], '/'\n    jne .find\n    dec r14\n    jmp .trim\n.find:\n    mov r15, r14\n    cmp r14, 1\n    jne .back\n    cmp byte [rsi], '/'\n    je .root\n.back:\n    test r15, r15\n    jz .print\n    cmp byte [rsi + r15 - 1], '/'\n    je .print\n    dec r15\n    jmp .back\n.root:\n    xor r15d, r15d\n.print:\n    mov rdx, r14\n    sub rdx, r15\n    add rsi, r15\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    const char *path = argv[1];\n    size_t end = strlen(path), start;\n    while (end > 1 && path[end - 1] == '/') end--;\n    start = end;\n    if (end == 1 && path[0] == '/') start = 0;\n    else while (start && path[start - 1] != '/') start--;\n    write_all(1, path + start, end - start);\n    text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Measure and trim the path",
@@ -2136,6 +3375,30 @@
           "start_line": 31,
           "end_line": 41,
           "code": ".print:\n    mov rdx, r14\n    sub rdx, r15\n    add rsi, r15\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -2166,6 +3429,7 @@
       "limits": "One literal path, no flags or filesystem resolution. Empty input returns '.'; leading all-slash parents normalize to '/'.",
       "exercise": "Compare 'a/../b' with a resolved absolute path. Why should this function not follow '..'?",
       "source": "%include \"common.inc\"\nsection .rodata\ndot: db '.'\nslash: db '/'\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    call strlen\n    mov r14, rdx\n.trim:\n    cmp r14, 1\n    jbe .find\n    cmp byte [rsi + r14 - 1], '/'\n    jne .find\n    dec r14\n    jmp .trim\n.find:\n    test r14, r14\n    jz .dot\n    dec r14\n    cmp byte [rsi + r14], '/'\n    jne .find\n.parent:\n    test r14, r14\n    jz .root\n    cmp byte [rsi + r14 - 1], '/'\n    jne .print\n    dec r14\n    jmp .parent\n.dot:\n    lea rsi, [dot]\n    mov r14d, 1\n    jmp .print\n.root:\n    lea rsi, [slash]\n    mov r14d, 1\n.print:\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    const char *path = argv[1];\n    size_t end = strlen(path);\n    while (end > 1 && path[end - 1] == '/') end--;\n    while (end && path[end - 1] != '/') end--;\n    if (!end) text(\".\");\n    else {\n        while (end > 1 && path[end - 1] == '/') end--;\n        write_all(1, path, end);\n    }\n    text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Trim trailing separators",
@@ -2199,6 +3463,30 @@
           "end_line": 47,
           "code": ".print:\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2228,6 +3516,7 @@
       "limits": "One integer 0..1000, no start/step arguments, fractions, formatting or flags.",
       "exercise": "Support an explicit start and positive step while checking addition overflow.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], 0\n    je usage\n    xor r15d, r15d\n.digit:\n    movzx eax, byte [rsi]\n    test al, al\n    jz .begin\n    sub eax, '0'\n    cmp eax, 9\n    ja usage\n    imul r15, 10\n    add r15, rax\n    cmp r15, 1000\n    ja usage\n    inc rsi\n    jmp .digit\n.begin:\n    mov r14d, 1\n.number:\n    cmp r14, r15\n    ja .done\n    mov rax, r14\n    call print_uint\n    inc r14\n    jmp .number\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    uint64_t last = parse_uint(argv[1], 1000);\n    for (uint64_t i = 1; i <= last; i++) print_uint(i);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Require a nonempty bound",
@@ -2252,6 +3541,30 @@
           "start_line": 23,
           "end_line": 34,
           "code": ".begin:\n    mov r14d, 1\n.number:\n    cmp r14, r15\n    ja .done\n    mov rax, r14\n    call print_uint\n    inc r14\n    jmp .number\n.done:\n    xor eax, eax\n    ret"
+        }
+      ],
+      "syscall_map": [
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
         }
       ]
     },
@@ -2285,6 +3598,7 @@
       "limits": "stdin only, at most 65536 input bytes including LF and 256 lines. Unsigned byte order, not locale or numeric order. A final unterminated line gains LF. Quadratic bubble sort is intentional for small inputs; no flags.",
       "exercise": "Replace bubble sort with insertion sort or merge sort and measure comparisons on already sorted and reverse-sorted input.",
       "source": "%include \"common.inc\"\nsection .bss\ninput: resb 65537\nstarts: resq 256\nlengths: resq 256\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n    lea r13, [input]\n.read:\n    xor edi, edi\n    lea rsi, [r13 + r14]\n    mov edx, 65537\n    sub rdx, r14\n    call read_retry\n    test rax, rax\n    js fail\n    jz .split\n    add r14, rax\n    cmp r14, 65536\n    ja usage\n    jmp .read\n.split:\n    lea rbx, [starts]\n    lea r12, [lengths]\n    xor ebp, ebp\n    xor r15d, r15d\n    xor r8d, r8d\n.scan:\n    cmp r15, r14\n    jae .last\n    cmp byte [r13 + r15], 10\n    je .record\n    inc r15\n    jmp .scan\n.record:\n    call save_line\n    inc r15\n    mov r8, r15\n    jmp .scan\n.last:\n    cmp r8, r14\n    je .sort\n    call save_line\n.sort:\n    mov r14, rbp\n    dec r14\n    jle .output\n.pass:\n    xor r15d, r15d\n.pair:\n    mov rsi, [rbx + r15*8]\n    mov rdx, [r12 + r15*8]\n    mov rdi, [rbx + r15*8 + 8]\n    mov rcx, [r12 + r15*8 + 8]\n    call compare_lines\n    test eax, eax\n    jle .next\n.swap:\n    mov r8, [rbx + r15*8]\n    mov r9, [rbx + r15*8 + 8]\n    mov [rbx + r15*8], r9\n    mov [rbx + r15*8 + 8], r8\n    mov r8, [r12 + r15*8]\n    mov r9, [r12 + r15*8 + 8]\n    mov [r12 + r15*8], r9\n    mov [r12 + r15*8 + 8], r8\n.next:\n    inc r15\n    cmp r15, r14\n    jb .pair\n    dec r14\n    jnz .pass\n.output:\n    xor r15d, r15d\n.write:\n    cmp r15, rbp\n    jae .done\n    mov rsi, [rbx + r15*8]\n    mov rdx, [r12 + r15*8]\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n    inc r15\n    jmp .write\n.done:\n    xor eax, eax\n    ret\n\nsave_line:\n    cmp rbp, 256\n    jae usage\n    lea rax, [r13 + r8]\n    mov [rbx + rbp*8], rax\n    mov rax, r15\n    sub rax, r8\n    mov [r12 + rbp*8], rax\n    inc rbp\n    ret\n\ncompare_lines:\n    xor r8d, r8d\n.byte:\n    cmp r8, rdx\n    jae .length\n    cmp r8, rcx\n    jae .length\n    mov al, [rsi + r8]\n    cmp al, [rdi + r8]\n    jb .less\n    ja .greater\n    inc r8\n    jmp .byte\n.length:\n    cmp rdx, rcx\n    jb .less\n    ja .greater\n    xor eax, eax\n    ret\n.less:\n    mov eax, -1\n    ret\n.greater:\n    mov eax, 1\n    ret\n",
+      "c_source": "#include \"common.h\"\nstruct line { unsigned char *start; size_t length; };\nstatic int compare(struct line a, struct line b) {\n    size_t n = a.length < b.length ? a.length : b.length;\n    int order = memcmp(a.start, b.start, n);\n    return order ? order : (a.length > b.length) - (a.length < b.length);\n}\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char input[65537];\n    struct line lines[256];\n    size_t length = read_bounded(input, 65536), count = 0, start = 0;\n    for (size_t i = 0; i <= length; i++) {\n        if (i < length && input[i] != '\\n') continue;\n        if (i == length && start == length) break;\n        require(count < 256);\n        lines[count++] = (struct line){ input + start, i - start };\n        start = i + 1;\n    }\n    for (size_t end = count; end > 1; end--) {\n        for (size_t i = 0; i + 1 < end; i++) {\n            if (compare(lines[i], lines[i + 1]) > 0) {\n                struct line temporary = lines[i];\n                lines[i] = lines[i + 1];\n                lines[i + 1] = temporary;\n            }\n        }\n    }\n    for (size_t i = 0; i < count; i++) {\n        write_all(1, lines[i].start, lines[i].length);\n        text(\"\\n\");\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Fill one bounded arena",
@@ -2358,6 +3672,42 @@
           "end_line": 129,
           "code": ".length:\n    cmp rdx, rcx\n    jb .less\n    ja .greater\n    xor eax, eax\n    ret\n.less:\n    mov eax, -1\n    ret\n.greater:\n    mov eax, 1\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2390,6 +3740,7 @@
       "limits": "Adjacent exact byte matches only; stdin, no flags or counts. At most 8192 payload bytes per line; NUL bytes are supported. Output lines always end in LF, including an unterminated final input line.",
       "exercise": "Add a bounded duplicate counter and a count-prefix mode without accidentally merging nonadjacent lines.",
       "source": "%include \"common.inc\"\nsection .bss\nline: resb 8192\nprevious: resb 8192\ninput: resb 1\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    xor r14d, r14d\n    xor r15d, r15d\n    xor ebp, ebp\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    cmp byte [input], 10\n    je .line\n    cmp r14, 8192\n    jae usage\n    lea rsi, [line]\n    mov al, [input]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read\n.line:\n    call compare_and_emit\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    call compare_and_emit\n.done:\n    xor eax, eax\n    ret\n\ncompare_and_emit:\n    test ebp, ebp\n    jz .emit\n    cmp r14, r15\n    jne .emit\n    lea rsi, [line]\n    lea rdi, [previous]\n    xor ecx, ecx\n.compare:\n    cmp rcx, r14\n    jae .reset\n    mov al, [rsi + rcx]\n    cmp al, [rdi + rcx]\n    jne .emit\n    inc rcx\n    jmp .compare\n.emit:\n    lea rsi, [line]\n    mov rdx, r14\n    mov edi, 1\n    call write_all\n    lea rsi, [newline]\n    mov edx, 1\n    call write_all\n.remember:\n    lea rsi, [line]\n    lea rdi, [previous]\n    mov rcx, r14\n    cld\n    rep movsb\n    mov r15, r14\n    mov ebp, 1\n.reset:\n    xor r14d, r14d\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char line[8192], previous[8192], byte;\n    size_t length = 0, previous_length = 0;\n    int have_previous = 0;\n    for (;;) {\n        size_t n = read_retry(0, &byte, 1);\n        if (!n && !length) break;\n        if (n && byte != '\\n') {\n            require(length < sizeof line);\n            line[length++] = byte;\n            continue;\n        }\n        if (!have_previous || length != previous_length ||\n            memcmp(line, previous, length)) {\n            write_all(1, line, length);\n            text(\"\\n\");\n            memcpy(previous, line, length);\n            previous_length = length;\n            have_previous = 1;\n        }\n        length = 0;\n        if (!n) break;\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Distinguish empty history from an empty line",
@@ -2439,6 +3790,42 @@
           "end_line": 75,
           "code": ".remember:\n    lea rsi, [line]\n    lea rdi, [previous]\n    mov rcx, r14\n    cld\n    rep movsb\n    mov r15, r14\n    mov ebp, 1\n.reset:\n    xor r14d, r14d\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2470,6 +3857,7 @@
       "limits": "stdin only; sixteen input bytes per row, lowercase two-digit hex separated by spaces. No offsets, ASCII column, duplicate-row suppression, format strings or flags.",
       "exercise": "Add an offset column and printable-ASCII gutter while handling partial final rows.",
       "source": "%include \"common.inc\"\nsection .rodata\ndigits: db '0123456789abcdef'\nsection .bss\ninput: resb 4096\nrow: resb 48\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea r12, [input]\n    lea r13, [row]\n    lea rbx, [digits]\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    mov rsi, r12\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov rbp, rax\n    xor r15d, r15d\n.encode:\n    movzx eax, byte [r12 + r15]\n    mov edx, eax\n    shr eax, 4\n    and edx, 15\n    mov al, [rbx + rax]\n    mov dl, [rbx + rdx]\n    lea r10, [r14 + r14*2]\n    mov [r13 + r10], al\n    mov [r13 + r10 + 1], dl\n    mov byte [r13 + r10 + 2], ' '\n    inc r14\n    cmp r14, 16\n    jne .advance\n.flush:\n    mov byte [r13 + 47], 10\n    mov rsi, r13\n    mov edx, 48\n    mov edi, 1\n    call write_all\n    xor r14d, r14d\n.advance:\n    inc r15\n    cmp r15, rbp\n    jb .encode\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    lea rdx, [r14 + r14*2]\n    mov byte [r13 + rdx - 1], 10\n    mov rsi, r13\n    mov edi, 1\n    call write_all\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    const char digits[] = \"0123456789abcdef\";\n    unsigned char input[4096];\n    char row[48];\n    size_t n, used = 0;\n    while ((n = read_retry(0, input, sizeof input))) {\n        for (size_t i = 0; i < n; i++) {\n            row[used++] = digits[input[i] >> 4];\n            row[used++] = digits[input[i] & 15];\n            row[used++] = ' ';\n            if (used == sizeof row) {\n                row[used - 1] = '\\n';\n                write_all(1, row, used);\n                used = 0;\n            }\n        }\n    }\n    if (used) { row[used - 1] = '\\n'; write_all(1, row, used); }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Keep separate input and output buffers",
@@ -2511,6 +3899,42 @@
           "end_line": 61,
           "code": ".eof:\n    test r14, r14\n    jz .done\n    lea rdx, [r14 + r14*2]\n    mov byte [r13 + rdx - 1], 10\n    mov rsi, r13\n    mov edi, 1\n    call write_all\n.done:\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2541,6 +3965,7 @@
       "limits": "stdin only, minimum length four, printable ASCII bytes 32..126. Scans all bytes rather than executable sections; no Unicode, offsets, configurable minimum or flags.",
       "exercise": "Record each run's starting byte offset without losing runs that cross a read boundary.",
       "source": "%include \"common.inc\"\nsection .bss\ninput: resb 4096\nprefix: resb 4\nsection .text\nmain:\n    cmp r12, 1\n    jne usage\n    lea r12, [input]\n    lea r13, [prefix]\n    xor ebx, ebx\n.read:\n    xor edi, edi\n    mov rsi, r12\n    mov edx, 4096\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov r14, rax\n    xor r15d, r15d\n.classify:\n    mov al, [r12 + r15]\n    cmp al, 32\n    jb .boundary\n    cmp al, 126\n    ja .boundary\n    cmp ebx, 4\n    je .character\n.prefix:\n    mov [r13 + rbx], al\n    inc ebx\n    cmp ebx, 4\n    jne .advance\n    mov rsi, r13\n    mov edx, 4\n    jmp .write\n.character:\n    lea rsi, [r12 + r15]\n    mov edx, 1\n.write:\n    mov edi, 1\n    call write_all\n    jmp .advance\n.boundary:\n    call finish_run\n    xor ebx, ebx\n.advance:\n    inc r15\n    cmp r15, r14\n    jb .classify\n    jmp .read\n.eof:\n    call finish_run\n    xor eax, eax\n    ret\n\nfinish_run:\n    cmp ebx, 4\n    jne .done\n    lea rsi, [newline]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n.done:\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    (void)argv;\n    require(argc == 1);\n    unsigned char input[4096], prefix[4];\n    size_t n, run = 0;\n    while ((n = read_retry(0, input, sizeof input))) {\n        for (size_t i = 0; i < n; i++) {\n            unsigned char byte = input[i];\n            if (byte < 32 || byte > 126) {\n                if (run == 4) text(\"\\n\");\n                run = 0;\n            } else if (run < 4) {\n                prefix[run++] = byte;\n                if (run == 4) write_all(1, prefix, 4);\n            } else write_all(1, &input[i], 1);\n        }\n    }\n    if (run == 4) text(\"\\n\");\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Reserve only the minimum prefix",
@@ -2590,6 +4015,42 @@
           "end_line": 66,
           "code": "finish_run:\n    cmp ebx, 4\n    jne .done\n    lea rsi, [newline]\n    mov edx, 1\n    mov edi, 1\n    call write_all\n.done:\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2624,6 +4085,7 @@
       "limits": "ELF64 little-endian EM_X86_64 only. Decodes the header, not the full file's validity, segments, sections or instructions. Entry address and count vary by build; angle-bracket fields above are explanatory placeholders. Does not resolve extended program-header numbering. Unsupported/truncated headers exit 2.",
       "exercise": "Validate each program-header offset against file size before adding segment inspection.",
       "source": "%include \"common.inc\"\nsection .rodata\ntype_label: db 'Type: '\ntype_len equ $ - type_label\nentry_label: db 'Entry: '\nentry_len equ $ - entry_label\nheaders_label: db 'Program headers: '\nheaders_len equ $ - headers_label\nsection .bss\nheader: resb 64\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    xor esi, esi\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n    xor r15d, r15d\n.read:\n    mov rdi, r14\n    lea rsi, [header]\n    add rsi, r15\n    mov edx, 64\n    sub rdx, r15\n    call read_retry\n    test rax, rax\n    js fail\n    jz usage\n    add r15, rax\n    cmp r15, 64\n    jb .read\n.validate:\n    cmp dword [header], 0x464c457f\n    jne usage\n    cmp byte [header + 4], 2\n    jne usage\n    cmp byte [header + 5], 1\n    jne usage\n    cmp byte [header + 6], 1\n    jne usage\n    cmp word [header + 18], 62\n    jne usage\n    cmp dword [header + 20], 1\n    jne usage\n    cmp word [header + 52], 64\n    jne usage\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n.type:\n    mov edi, 1\n    lea rsi, [type_label]\n    mov edx, type_len\n    call write_all\n    movzx eax, word [header + 16]\n    call print_uint\n.entry:\n    mov edi, 1\n    lea rsi, [entry_label]\n    mov edx, entry_len\n    call write_all\n    mov rax, [header + 24]\n    call print_uint\n.headers:\n    mov edi, 1\n    lea rsi, [headers_label]\n    mov edx, headers_len\n    call write_all\n    movzx eax, word [header + 56]\n    call print_uint\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\n#include <elf.h>\nint main(int argc, char **argv) {\n    require(argc == 2);\n    int fd = (int)checked(syscall(SYS_open, argv[1], O_RDONLY, 0));\n    Elf64_Ehdr header;\n    size_t used = 0;\n    while (used < sizeof header) {\n        size_t n = read_retry(fd, (unsigned char *)&header + used, sizeof header - used);\n        require(n != 0);\n        used += n;\n    }\n    require(!memcmp(header.e_ident, ELFMAG, SELFMAG));\n    require(header.e_ident[EI_CLASS] == ELFCLASS64 &&\n            header.e_ident[EI_DATA] == ELFDATA2LSB &&\n            header.e_ident[EI_VERSION] == EV_CURRENT &&\n            header.e_machine == EM_X86_64 && header.e_version == EV_CURRENT &&\n            header.e_ehsize == 64);\n    close_fd(fd);\n    text(\"Type: \"); print_uint(header.e_type);\n    text(\"Entry: \"); print_uint(header.e_entry);\n    text(\"Program headers: \"); print_uint(header.e_phnum);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Open one executable candidate",
@@ -2681,6 +4143,64 @@
           "end_line": 80,
           "code": ".headers:\n    mov edi, 1\n    lea rsi, [headers_label]\n    mov edx, headers_len\n    call write_all\n    movzx eax, word [header + 56]\n    call print_uint\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2716,6 +4236,7 @@
       "limits": "Quiet, like cmp -s: no byte offsets or text output. Two stable regular files, at most 64 MiB each; follows symlinks. Do not modify or truncate either file during comparison: MAP_PRIVATE is not a snapshot and concurrent truncation can cause SIGBUS. Setup/mapping/cleanup errors diagnose and exit 2.",
       "exercise": "Report the first differing byte offset, preserving distinct comparison and output-error statuses.",
       "source": "%include \"common.inc\"\nsection .bss\nmetadata: resb 144\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rdi, [r13 + 8]\n    mov rbx, [r13 + 16]\n    call map_file\n    mov r12, rax\n    mov r14, rdx\n    mov rdi, rbx\n    call map_file\n    mov r13, rax\n    mov r15, rdx\n.bounds:\n    mov r8, r14\n    cmp r8, r15\n    cmova r8, r15\n    xor r9d, r9d\n.compare:\n    cmp r9, r8\n    jae .lengths\n    mov al, [r12 + r9]\n    cmp al, [r13 + r9]\n    jne .different\n    inc r9\n    jmp .compare\n.lengths:\n    cmp r14, r15\n    jne .different\n    xor ebx, ebx\n    jmp .cleanup\n.different:\n    mov ebx, 1\n.cleanup:\n    mov rdi, r12\n    mov rsi, r14\n    call unmap_file\n    mov rdi, r13\n    mov rsi, r15\n    call unmap_file\n    mov eax, ebx\n    ret\n\nmap_file:\n    mov esi, 2048              ; O_RDONLY | O_NONBLOCK: do not wait on FIFOs\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js cmp_error\n    mov r8, rax\n.stat:\n    mov rdi, r8\n    lea rsi, [metadata]\n    mov eax, SYS_fstat\n    syscall\n    test rax, rax\n    js cmp_error\n    mov eax, [metadata + 24]\n    and eax, 0xf000\n    cmp eax, 0x8000\n    jne cmp_error\n    mov rsi, [metadata + 48]\n    cmp rsi, 67108864\n    ja cmp_error\n    test rsi, rsi\n    jz .empty\n.map:\n    xor edi, edi\n    mov edx, 1                 ; PROT_READ\n    mov r10d, 2                ; MAP_PRIVATE\n    xor r9d, r9d\n    mov eax, SYS_mmap\n    syscall\n    test rax, rax\n    js cmp_error\n    mov rdx, rsi\n    jmp .close\n.empty:\n    xor eax, eax\n    xor edx, edx\n.close:\n    push rax\n    push rdx\n    mov rdi, r8\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js cmp_error\n    pop rdx\n    pop rax\n    ret\n\nunmap_file:\n    test rsi, rsi\n    jz .done\n    mov eax, SYS_munmap\n    syscall\n    test rax, rax\n    js cmp_error\n.done:\n    ret\n\ncmp_error:\n    lea rsi, [error_text]\n    mov edx, error_len\n    mov r8d, 2\n    jmp report\n",
+      "c_source": "#include \"common.h\"\nstruct mapping { const unsigned char *bytes; size_t length; };\nstatic long cmp_checked(long result) {\n    if (result < 0) {\n        const char message[] = \"assembly: operation failed\\n\";\n        (void)syscall(SYS_write, 2, message, sizeof message - 1);\n        syscall(SYS_exit, 2);\n        __builtin_unreachable();\n    }\n    return result;\n}\nstatic struct mapping map_file(const char *path) {\n    int fd = (int)cmp_checked(syscall(SYS_open, path, O_RDONLY | O_NONBLOCK, 0));\n    struct stat metadata;\n    cmp_checked(syscall(SYS_fstat, fd, &metadata));\n    if (!S_ISREG(metadata.st_mode) || metadata.st_size < 0 ||\n        metadata.st_size > 67108864) cmp_checked(-1);\n    struct mapping m = { NULL, (size_t)metadata.st_size };\n    if (m.length)\n        m.bytes = (const unsigned char *)cmp_checked(syscall(\n            SYS_mmap, NULL, m.length, PROT_READ, MAP_PRIVATE, fd, 0L));\n    cmp_checked(syscall(SYS_close, fd));\n    return m;\n}\nint main(int argc, char **argv) {\n    require(argc == 3);\n    struct mapping left = map_file(argv[1]), right = map_file(argv[2]);\n    size_t common = left.length < right.length ? left.length : right.length;\n    int different = left.length != right.length;\n    for (size_t i = 0; i < common; i++)\n        if (left.bytes[i] != right.bytes[i]) { different = 1; break; }\n    if (left.length) cmp_checked(syscall(SYS_munmap, left.bytes, left.length));\n    if (right.length) cmp_checked(syscall(SYS_munmap, right.bytes, right.length));\n    return different;\n}\n",
       "parts": [
         {
           "title": "Map and retain both file slices",
@@ -2797,6 +4318,77 @@
           "end_line": 111,
           "code": "cmp_error:\n    lea rsi, [error_text]\n    mov edx, error_len\n    mov r8d, 2\n    jmp report"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "fstat",
+          "number": 5,
+          "purpose": "Inspect an already opened file before mapping it.",
+          "arguments": [
+            "rdi: fd",
+            "rsi: writable 144-byte Linux x86-64 stat structure"
+          ],
+          "result": "rax: 0; cmp reads st_mode at +24 and st_size at +48.",
+          "errors": "cmp exits 2 on syscall failure, a non-regular file or a size above 64 MiB."
+        },
+        {
+          "name": "mmap",
+          "number": 9,
+          "purpose": "Map regular-file bytes into the process address space.",
+          "arguments": [
+            "rdi: NULL / let the kernel choose an address",
+            "rsi: nonzero file length",
+            "rdx: PROT_READ (1)",
+            "r10: MAP_PRIVATE (2)",
+            "r8: file descriptor",
+            "r9: file offset (0)"
+          ],
+          "result": "rax: mapping address. cmp skips mmap for empty files.",
+          "errors": "Examples: ENOMEM, EACCES, EINVAL cause cmp status 2. MAP_PRIVATE is not a snapshot: concurrent truncation can cause SIGBUS while reading."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "munmap",
+          "number": 11,
+          "purpose": "Release a file mapping after comparison.",
+          "arguments": [
+            "rdi: mapping address",
+            "rsi: mapped length"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "EINVAL or another failure gives cmp status 2; empty files have no mapping to release."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2834,6 +4426,7 @@
       "limits": "One absolute executable path; no PATH search, shell, quoting, option parser, batching or parallelism. Each line is one argument; an empty line is an empty argument, empty input runs nothing. Maximum 4096 payload bytes; embedded NUL is rejected. Final unterminated lines run too. Child stdin is /dev/null; stdout, stderr, environment and permissions are inherited. Any child failure stops with status 1. Children may run indefinitely or modify files; this is not a sandbox.",
       "exercise": "Decode normal exits versus signals from wait status, then add a small explicit maximum for concurrent children.",
       "source": "%include \"common.inc\"\nsection .rodata\nnull_path: db '/dev/null', 0\nsection .bss\nline: resb 4097\ninput: resb 1\nchild_argv: resq 3\nenvironment: resq 1\nchild_status: resd 1\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    cmp byte [rsi], '/'\n    jne usage\n    mov [child_argv], rsi\n    lea rax, [r13 + r12*8 + 8]\n    mov [environment], rax\n    lea rax, [line]\n    mov [child_argv + 8], rax\n    xor r14d, r14d\n.read:\n    xor edi, edi\n    lea rsi, [input]\n    mov edx, 1\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    mov al, [input]\n    test al, al\n    jz usage\n    cmp al, 10\n    je .launch\n    cmp r14, 4096\n    jae usage\n    lea rsi, [line]\n    mov [rsi + r14], al\n    inc r14\n    jmp .read\n.launch:\n    call run_child\n    xor r14d, r14d\n    jmp .read\n.eof:\n    test r14, r14\n    jz .done\n    call run_child\n.done:\n    xor eax, eax\n    ret\n\nrun_child:\n    lea rsi, [line]\n    mov byte [rsi + r14], 0\n    mov eax, SYS_fork\n    syscall\n    test rax, rax\n    js fail\n    jz .child\n    mov r15, rax\n.wait:\n    mov rdi, r15\n    lea rsi, [child_status]\n    xor edx, edx\n    xor r10d, r10d\n    mov eax, SYS_wait4\n    syscall\n    cmp rax, -4\n    je .wait\n    test rax, rax\n    js fail\n    cmp dword [child_status], 0\n    jne fail\n    ret\n.child:\n    lea rdi, [null_path]\n    xor esi, esi\n    xor edx, edx\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov rdi, rax\n    xor esi, esi\n    mov eax, SYS_dup2\n    syscall\n    test rax, rax\n    js fail\n    test rdi, rdi\n    jz .exec\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n.exec:\n    mov rdi, [child_argv]\n    lea rsi, [child_argv]\n    mov rdx, [environment]\n    mov eax, SYS_execve\n    syscall\n    jmp fail\n",
+      "c_source": "#include \"common.h\"\nstatic void run_child(char *program, char *line) {\n    char *arguments[] = { program, line, NULL };\n    long pid = checked(syscall(SYS_fork));\n    if (!pid) {\n        int fd = (int)checked(syscall(SYS_open, \"/dev/null\", O_RDONLY, 0));\n        checked(syscall(SYS_dup2, fd, 0));\n        if (fd != 0) close_fd(fd);\n        syscall(SYS_execve, program, arguments, environ);\n        report(1);\n    }\n    int status;\n    long result;\n    do { result = syscall(SYS_wait4, pid, &status, 0, NULL); }\n    while (result < 0 && errno == EINTR);\n    checked(result);\n    if (status != 0) report(1);\n}\nint main(int argc, char **argv) {\n    require(argc == 2 && argv[1][0] == '/');\n    char line[4097];\n    unsigned char byte;\n    size_t length = 0;\n    while (read_retry(0, &byte, 1)) {\n        require(byte != 0);\n        if (byte == '\\n') {\n            line[length] = '\\0';\n            run_child(argv[1], line);\n            length = 0;\n        } else {\n            require(length < 4096);\n            line[length++] = (char)byte;\n        }\n    }\n    if (length) { line[length] = '\\0'; run_child(argv[1], line); }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Construct argv and preserve envp",
@@ -2891,6 +4484,96 @@
           "end_line": 103,
           "code": ".exec:\n    mov rdi, [child_argv]\n    lea rsi, [child_argv]\n    mov rdx, [environment]\n    mov eax, SYS_execve\n    syscall\n    jmp fail"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "fork",
+          "number": 57,
+          "purpose": "Create a child with copied memory and inherited descriptors.",
+          "arguments": [],
+          "result": "rax: child PID in parent, 0 in child. Both continue after the same call.",
+          "errors": "Examples: EAGAIN, ENOMEM. xargs exits 1 if no child can be created."
+        },
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "dup2",
+          "number": 33,
+          "purpose": "Replace the child's stdin with /dev/null.",
+          "arguments": [
+            "rdi: fd opened for /dev/null",
+            "rsi: target fd (0)"
+          ],
+          "result": "rax: target fd (0). The previous target is closed atomically if necessary.",
+          "errors": "Examples: EBADF, EINTR. xargs reports failure; the child never continues to execve after a failed redirect."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "execve",
+          "number": 59,
+          "purpose": "Replace the child image with an absolute executable.",
+          "arguments": [
+            "rdi: absolute executable pathname",
+            "rsi: NULL-terminated argv pointer array",
+            "rdx: inherited NULL-terminated envp array"
+          ],
+          "result": "Does not return on success. A return means failure.",
+          "errors": "Examples: ENOENT, EACCES, ENOEXEC. xargs's child reports failure; its parent reaps it and stops. No shell or PATH search is used."
+        },
+        {
+          "name": "wait4",
+          "number": 61,
+          "purpose": "Reap the particular child before reusing its argument buffer.",
+          "arguments": [
+            "rdi: child PID",
+            "rsi: writable int status address",
+            "rdx: options (0 / blocking)",
+            "r10: NULL / no resource-usage output"
+          ],
+          "result": "rax: reaped PID. The status memory contains encoded exit/signal information, not just an exit code.",
+          "errors": "EINTR: retry. Other errors or any nonzero raw child status stop xargs with status 1."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2922,6 +4605,7 @@
       "limits": "Syntax: dd BLOCKS. stdin to stdout only, fixed 4096-byte blocks, maximum 1024 blocks (4 MiB). No if=/of= arguments, seek, conversions or statistics. Redirections are performed by your shell and may overwrite files before this program starts.",
       "exercise": "Add a configurable block size with checked allocation and explain the difference between short read records and full-block input semantics.",
       "source": "%include \"common.inc\"\nsection .bss\nbuffer: resb 4096\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rsi, [r13 + 8]\n    mov r8d, 1024\n    call parse_uint\n    mov r14, rax\n.block:\n    test r14, r14\n    jz .done\n    xor r15d, r15d\n.fill:\n    xor edi, edi\n    lea rsi, [buffer]\n    add rsi, r15\n    mov edx, 4096\n    sub rdx, r15\n    call read_retry\n    test rax, rax\n    js fail\n    jz .eof\n    add r15, rax\n    cmp r15, 4096\n    jb .fill\n.write:\n    lea rsi, [buffer]\n    mov rdx, r15\n    mov edi, 1\n    call write_all\n    dec r14\n    jmp .block\n.eof:\n    test r15, r15\n    jnz .write\n.done:\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    uint64_t blocks = parse_uint(argv[1], 1024);\n    unsigned char buffer[4096];\n    while (blocks--) {\n        size_t used = 0;\n        while (used < sizeof buffer) {\n            size_t n = read_retry(0, buffer + used, sizeof buffer - used);\n            if (!n) break;\n            used += n;\n        }\n        if (!used) break;\n        write_all(1, buffer, used);\n    }\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Parse a bounded block budget",
@@ -2963,6 +4647,42 @@
           "end_line": 41,
           "code": ".write:\n    lea rsi, [buffer]\n    mov rdx, r15\n    mov edi, 1\n    call write_all\n    dec r14\n    jmp .block\n.eof:\n    test r15, r15\n    jnz .write\n.done:\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "read",
+          "number": 0,
+          "purpose": "Move bytes from a descriptor into user memory.",
+          "arguments": [
+            "rdi: input fd (often 0 / stdin)",
+            "rsi: writable buffer address",
+            "rdx: maximum byte count"
+          ],
+          "result": "rax: bytes read; 0 means EOF. A short read is valid.",
+          "errors": "EINTR: retry in read_retry. Other errors exit 1; cmp has its own status-2 errors."
+        },
+        {
+          "name": "write",
+          "number": 1,
+          "purpose": "Move user-space bytes to stdout, stderr or an opened file.",
+          "arguments": [
+            "rdi: output fd (1 / stdout, 2 / stderr, or file)",
+            "rsi: byte buffer address",
+            "rdx: byte count"
+          ],
+          "result": "rax: bytes written, possibly fewer than requested.",
+          "errors": "write_all retries EINTR and advances after partial writes; zero progress or other errors exit 1. Fatal diagnostics use a best-effort direct write. SIGPIPE can terminate the process."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -2995,6 +4715,7 @@
       "limits": "Syntax: truncate BYTES PATH, up to 1 GiB logical size. Creates missing files, follows symlinks, preserves existing permission bits and REALLY discards data when shrinking. Use disposable regular files only. New mode 0600 is subject to umask; physical allocation and durability are not guaranteed. No GNU flags or suffixes.",
       "exercise": "Compare st_size with st_blocks before and after extension; explain why a larger logical file need not occupy that much storage.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 3\n    jne usage\n    mov rsi, [r13 + 8]\n    mov r8d, 1073741824         ; cap the logical length at one GiB\n    call parse_uint\n    mov r15, rax\n.open:\n    mov rdi, [r13 + 16]\n    mov esi, 2113              ; O_WRONLY | O_CREAT | O_NONBLOCK, not O_TRUNC\n    mov edx, 0o600\n    mov eax, SYS_open\n    syscall\n    test rax, rax\n    js fail\n    mov r14, rax\n.resize:\n    mov rdi, r14\n    mov rsi, r15\n    mov eax, SYS_ftruncate\n    syscall\n    test rax, rax\n    js fail\n.close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 3);\n    uint64_t length = parse_uint(argv[1], 1073741824);\n    int fd = (int)checked(syscall(SYS_open, argv[2],\n                                 O_WRONLY | O_CREAT | O_NONBLOCK, 0600));\n    checked(syscall(SYS_ftruncate, fd, (long)length));\n    close_fd(fd);\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Validate before opening the destination",
@@ -3036,6 +4757,51 @@
           "end_line": 33,
           "code": ".close:\n    mov rdi, r14\n    mov eax, SYS_close\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "open",
+          "number": 2,
+          "purpose": "Resolve a pathname and obtain a file descriptor.",
+          "arguments": [
+            "rdi: NUL-terminated pathname",
+            "rsi: flags; inspect the C/assembly source for this lesson's exact combination",
+            "rdx: creation mode when O_CREAT is set, filtered by umask"
+          ],
+          "result": "rax: nonnegative fd, including possibly 0.",
+          "errors": "Examples: ENOENT, EACCES, EEXIST with O_EXCL. Operational errors exit 1, or 2 in cmp. Some paths, especially FIFOs, can block unless O_NONBLOCK applies."
+        },
+        {
+          "name": "ftruncate",
+          "number": 77,
+          "purpose": "Change a file's logical length without resetting it on open.",
+          "arguments": [
+            "rdi: writable fd",
+            "rsi: requested byte length (0..1 GiB in this lesson)"
+          ],
+          "result": "rax: 0. Shrinking destroys tail data; extension reads as zero bytes.",
+          "errors": "Examples: EINVAL, EFBIG, EACCES. The lesson exits 1. Sparse allocation is filesystem-dependent; this does not guarantee physical disk allocation."
+        },
+        {
+          "name": "close",
+          "number": 3,
+          "purpose": "Release an opened descriptor.",
+          "arguments": [
+            "rdi: fd"
+          ],
+          "result": "rax: 0 on success.",
+          "errors": "Examples: EBADF, EIO, EINTR. These lessons report an error rather than blindly retrying close, which could target a reused descriptor."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     },
     {
@@ -3066,6 +4832,7 @@
       "limits": "Creates exactly one new FIFO with mode 0600 subject to umask; existing paths fail. No recursive parents, mode flags or actual I/O in mkfifo itself. Run the recipe in a disposable Linux shell: a missing reader or writer can leave the other blocked, and the FIFO path persists until removed.",
       "exercise": "Use a nonblocking reader and inspect EAGAIN versus EOF when writers connect and disconnect.",
       "source": "%include \"common.inc\"\nsection .text\nmain:\n    cmp r12, 2\n    jne usage\n    mov rdi, [r13 + 8]\n    mov esi, 0o010600          ; S_IFIFO | owner read/write\n    xor edx, edx               ; device number unused for a FIFO\n.create:\n    mov eax, SYS_mknod\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret\n",
+      "c_source": "#include \"common.h\"\nint main(int argc, char **argv) {\n    require(argc == 2);\n    checked(syscall(SYS_mknod, argv[1], S_IFIFO | 0600, 0));\n    return 0;\n}\n",
       "parts": [
         {
           "title": "Combine file-type and permission bits",
@@ -3083,10 +4850,37 @@
           "end_line": 15,
           "code": ".create:\n    mov eax, SYS_mknod\n    syscall\n    test rax, rax\n    js fail\n    xor eax, eax\n    ret"
         }
+      ],
+      "syscall_map": [
+        {
+          "name": "mknod",
+          "number": 133,
+          "purpose": "Create a named FIFO, not a device, in this lesson.",
+          "arguments": [
+            "rdi: new pathname",
+            "rsi: S_IFIFO | 0600, filtered by umask",
+            "rdx: device number (0 / unused for FIFO)"
+          ],
+          "result": "rax: 0. Data transfer happens later through separately opened descriptors.",
+          "errors": "Examples: EEXIST, EACCES, ENOENT. The pathname persists until removed; FIFO readers/writers may block waiting for the other end."
+        },
+        {
+          "name": "exit",
+          "number": 60,
+          "purpose": "Finish this single-threaded assembly process.",
+          "arguments": [
+            "rdi: status; the shell observes the low 8 bits"
+          ],
+          "result": "Never returns. _start passes main's result here.",
+          "errors": "No returned error. Status conventions belong to the utility: false=1, grep/printenv=1 for absence, cmp=1 different/2 error, usage=2."
+        }
       ]
     }
   ],
   "runtime": "; Linux x86-64, NASM Intel syntax. Shared by every standalone executable.\n; syscall: rax = number; rdi,rsi,rdx,r10,r8,r9 = arguments.\n; Result: rax, negative on failure. syscall destroys rcx and r11.\ndefault rel\nglobal _start\n\nSYS_read       equ 0\nSYS_write      equ 1\nSYS_open       equ 2\nSYS_close      equ 3\nSYS_stat       equ 4\nSYS_fstat      equ 5\nSYS_mmap       equ 9\nSYS_munmap     equ 11\nSYS_dup2       equ 33\nSYS_nanosleep  equ 35\nSYS_fork       equ 57\nSYS_execve     equ 59\nSYS_exit       equ 60\nSYS_wait4      equ 61\nSYS_uname      equ 63\nSYS_ftruncate  equ 77\nSYS_getcwd     equ 79\nSYS_rename     equ 82\nSYS_mkdir      equ 83\nSYS_rmdir      equ 84\nSYS_link       equ 86\nSYS_unlink     equ 87\nSYS_readlink   equ 89\nSYS_chmod      equ 90\nSYS_sysinfo    equ 99\nSYS_getuid     equ 102\nSYS_mknod      equ 133\nSYS_time       equ 201\nSYS_getdents64 equ 217\n\nsection .rodata\nnewline: db 10\nspace: db ' '\nerror_text: db 'assembly: operation failed', 10\nerror_len equ $ - error_text\nusage_text: db 'assembly: invalid arguments', 10\nusage_len equ $ - usage_text\n\n; Page-align the zero-fill segment for Linux loaders and amd64 emulators.\nsection .bss align=4096\nnumber_buffer: resb 32\n\nsection .text\n_start:\n    mov r12, [rsp]               ; argc\n    lea r13, [rsp + 8]           ; argv; envp follows its NULL terminator\n    call main\n    mov rdi, rax\n    mov eax, SYS_exit\n    syscall\n\n; rdi=fd, rsi=bytes, rdx=length. Handles short writes and EINTR.\n; Destroys rax,rcx,r11,rsi,rdx. Returns only on success.\nwrite_all:\n    test rdx, rdx\n    jz .done\n.again:\n    mov eax, SYS_write\n    syscall\n    cmp rax, -4\n    je .again\n    test rax, rax\n    jle fail\n    add rsi, rax\n    sub rdx, rax\n    jnz .again\n.done:\n    ret\n\n; Same registers as read(2); retries interrupted reads, returns count or errno.\nread_retry:\n    mov eax, SYS_read\n    syscall\n    cmp rax, -4\n    je read_retry\n    ret\n\n; rsi=NUL-terminated string -> rdx=length. Preserves rsi.\nstrlen:\n    xor edx, edx\n.next:\n    cmp byte [rsi + rdx], 0\n    je .done\n    inc rdx\n    jmp .next\n.done:\n    ret\n\n; rax=unsigned integer -> write decimal + newline to stdout.\nprint_uint:\n    lea rsi, [number_buffer + 31]\n    mov byte [rsi], 10\n    mov r8d, 10\n    mov edx, 1\n.digit:\n    xor edx, edx\n    div r8\n    add dl, '0'\n    dec rsi\n    mov [rsi], dl\n    test rax, rax\n    jnz .digit\n    lea rdx, [number_buffer + 32]\n    sub rdx, rsi\n    mov edi, 1\n    jmp write_all\n\n; rsi=nonempty decimal string, r8=bound (0..2^63-1) -> rax=value.\n; Destroys rdx,rsi and flags. Invalid/overflowing input exits through usage.\nparse_uint:\n    cmp byte [rsi], 0\n    je usage\n    xor eax, eax\n.digit:\n    movzx edx, byte [rsi]\n    sub edx, '0'\n    cmp edx, 9\n    ja usage\n    imul rax, rax, 10\n    jo usage\n    add rax, rdx\n    jc usage\n    cmp rax, r8\n    ja usage\n    inc rsi\n    cmp byte [rsi], 0\n    jne .digit\n    ret\n\n; Fatal helpers use a direct write to avoid recursively failing write_all.\nfail:\n    lea rsi, [error_text]\n    mov edx, error_len\n    mov r8d, 1\n    jmp report\nusage:\n    lea rsi, [usage_text]\n    mov edx, usage_len\n    mov r8d, 2\nreport:\n    mov edi, 2\n    mov eax, SYS_write\n    syscall\n    mov rdi, r8\n    mov eax, SYS_exit\n    syscall\n",
+  "c_runtime": "#ifndef ASSEMBLY_C_COMMON_H\n#define ASSEMBLY_C_COMMON_H\n#define _GNU_SOURCE\n#if !defined(__linux__) || !defined(__x86_64__) || !defined(__LP64__)\n#error \"These comparisons require Linux x86-64, just like the assembly examples.\"\n#endif\n#include <errno.h>\n#include <fcntl.h>\n#include <stdint.h>\n#include <string.h>\n#include <sys/mman.h>\n#include <sys/stat.h>\n#include <sys/syscall.h>\n#include <sys/sysinfo.h>\n#include <sys/utsname.h>\n#include <time.h>\n#include <unistd.h>\n\nextern char **environ;\n\n/* libc's syscall() translates raw negative errno into -1 and sets errno.\n * C startup/return also uses libc; this is not an identical startup trace. */\nstatic inline _Noreturn void report(int status) {\n    const char *text = status == 2 ? \"assembly: invalid arguments\\n\"\n                                  : \"assembly: operation failed\\n\";\n    (void)syscall(SYS_write, 2, text, strlen(text));\n    syscall(SYS_exit, status);\n    __builtin_unreachable();\n}\nstatic inline long checked(long result) {\n    if (result < 0) report(1);\n    return result;\n}\nstatic inline void require(int condition) {\n    if (!condition) report(2);\n}\nstatic inline size_t read_retry(int fd, void *buffer, size_t count) {\n    long n;\n    do { n = syscall(SYS_read, fd, buffer, count); }\n    while (n < 0 && errno == EINTR);\n    return (size_t)checked(n);\n}\nstatic inline void write_all(int fd, const void *buffer, size_t count) {\n    const unsigned char *p = buffer;\n    while (count) {\n        long n = syscall(SYS_write, fd, p, count);\n        if (n < 0 && errno == EINTR) continue;\n        if (n <= 0) report(1);\n        p += n;\n        count -= (size_t)n;\n    }\n}\nstatic inline void text(const char *s) { write_all(1, s, strlen(s)); }\nstatic inline void close_fd(int fd) { checked(syscall(SYS_close, fd)); }\nstatic inline void print_uint(uint64_t value) {\n    char buffer[32], *p = buffer + sizeof buffer;\n    *--p = '\\n';\n    do { *--p = (char)('0' + value % 10); value /= 10; } while (value);\n    write_all(1, p, (size_t)(buffer + sizeof buffer - p));\n}\nstatic inline uint64_t parse_uint(const char *s, uint64_t bound) {\n    require(*s != '\\0');\n    uint64_t value = 0;\n    for (; *s; s++) {\n        unsigned digit = (unsigned char)*s - '0';\n        require(digit <= 9);\n        require(value < bound / 10 ||\n                (value == bound / 10 && digit <= bound % 10));\n        value = value * 10 + digit;\n    }\n    return value;\n}\nstatic inline void copy_stream(int source, int destination) {\n    unsigned char buffer[4096];\n    size_t n;\n    while ((n = read_retry(source, buffer, sizeof buffer)))\n        write_all(destination, buffer, n);\n}\n/* Reserve one extra byte so oversized input is rejected, never truncated. */\nstatic inline size_t read_bounded(unsigned char *buffer, size_t limit) {\n    size_t used = 0, n;\n    while ((n = read_retry(0, buffer + used, limit + 1 - used))) {\n        used += n;\n        require(used <= limit);\n    }\n    return used;\n}\n#endif\n",
+  "c_notes": "These are compilable C equivalents of the teaching commands, not GNU implementations or instruction-for-instruction translations. They preserve the documented input limits and side effects. common.h contains checked I/O, decimal conversion and bounded parsing; strlen, memcpy and memcmp operate in user space, not through syscalls. syscall(SYS_name, ...) is libc's generic syscall wrapper: it returns -1 and sets errno instead of exposing the assembly ABI's negative errno. The wrapper rearranges C function arguments into kernel argument registers: the C calling convention is not the syscall ABI. C startup and returning from main involve libc and can add loader calls and exit_group. Generated ELF layouts and addresses differ too. The map describes the assembly command's calls, not the C process's complete trace. Run only on Linux x86-64, in the same disposable lab.",
+  "abi_notes": "Linux x86-64 only. rax selects the syscall number; arguments use rdi, rsi, rdx, r10, r8, r9. The syscall instruction clobbers rcx and r11. Raw failures return a negative errno in rax. The entries below describe the calls used by this lesson, including shared I/O and exit helpers; they are not an execution order or a complete strace. Loops repeat calls and branches may skip them. Error examples are not exhaustive.",
   "foundations": "FROM SHELL TO KERNEL\n\nA shell splits your command into arguments, expands quotes and pipes, then starts an executable.\nThe kernel loads this ELF executable and enters _start. There is no C runtime and no main(argc, argv).\nOur shared _start reads argc from [rsp] and argv from rsp+8, then calls the lesson's main label.\nr12 stores argc; r13 points to argv. Each pointer is eight bytes. A NULL pointer ends argv.\nThe environment pointer array follows that NULL.\n\nREGISTERS AND MEMORY\n\nrax selects the syscall. Arguments go in rdi, rsi, rdx, r10, r8, r9, in that order.\nThe syscall instruction destroys rcx and r11. Linux returns a result in rax or a negative errno.\nThese are Linux x86-64 numbers, NOT macOS numbers or the 32-bit int 0x80 interface.\nWriting eax zeroes the upper half of rax. lea computes an address; mov can read the bytes there.\n.rodata holds constants, .bss reserves zero-filled storage, and .text contains instructions.\ndefault rel enables position-relative addressing for ordinary labels.\n\nOUR CALLING CONVENTION\n\nThese tiny programs share a private convention, not a callable System V C ABI:\nmain returns its exit status in rax. _start passes it to exit(60).\nwrite_all retries EINTR and short writes, advancing rsi and reducing rdx.\nIt preserves rdi and the other general registers except rax, rcx and r11.\nread_retry returns a count or negative errno; every caller checks it.\nstrlen scans a NUL-terminated string in rsi and returns its byte length in rdx.\nprint_uint converts an unsigned integer by repeated division by ten.\nparse_uint accepts a nonempty unsigned decimal string in rsi and a bound in r8 (at most 2^63-1).\nIt returns rax, advances rsi, destroys rdx and flags, and rejects invalid digits, overflow and excess.\nfail writes a diagnostic to stderr and exits 1; usage exits 2.\ngrep uses 1 for no match; its read/write errors also use 1 in this simplified version.\nIf you call C libraries later, learn the System V register-preservation and stack-alignment rules first.\n\nBYTES, STREAMS AND ERRORS\n\nFile descriptors 0, 1 and 2 mean stdin, stdout and stderr. read returning 0 means EOF, not failure.\nOne read is not necessarily a whole file or line; one write may write fewer bytes than requested.\nText here is bytes: no Unicode character counting, locale, regex engine or GNU option parser.\nPaths are literal arguments; a leading '-' is not treated as an option.\nThe examples use bounded buffers and report unsupported input instead of silently truncating.\nSIGPIPE normally terminates a writer when the reader of a pipe exits.\n\nPROCESSES, MAPPINGS AND BINARY STRUCTURES\n\nfork returns twice: zero in the child, the child PID in the parent, or a negative errno.\nexecve replaces the child process image; it returns only if execution failed.\nwait4 reaps that specific child. Its raw status is not simply the child's numeric exit code.\nxargs redirects child stdin to /dev/null so children cannot consume the parent's input records.\nIt passes literal arguments, not shell code. Children still inherit your environment and permissions.\nmmap exposes file bytes as readable memory; MAP_PRIVATE does not make an immutable snapshot.\nNever truncate or modify files being compared: accessing a truncated mapping can raise SIGBUS.\nELF headers and stat structures here use exact Linux x86-64 offsets; validate formats before decoding.\nNamed pipes transfer streams between processes and may block until both sides open the FIFO.\ntruncate changes logical file length and can destroy data; extending a file does not guarantee allocated blocks.\n\nASSEMBLE, LINK, OBSERVE\n\nnasm -f elf64 converts Intel-syntax source into an ELF object. ld produces a Linux executable.\nmake build/echo supplies the include path for common.inc and marks the stack non-executable.\nreadelf -h build/echo shows the ELF header. objdump -d -Mintel build/echo shows machine instructions.\nstrace ./build/echo hello reveals actual kernel calls. gdb ./build/echo lets you break at _start,\nsingle-step with si, inspect registers with info registers, and examine argv with x/s.\nDo not install these learning binaries as replacements for your system commands.\n\nLOCAL LAB BOUNDARY\n\nRead source first. Build on Linux x86-64 with NASM, GNU binutils and make.\nmacOS uses a different binary format and syscall ABI, even on Intel hardware.\nOn Apple Silicon, use an x86-64 Linux VM/container with emulation; see README for Docker instructions.\nResh runs the configured local shell as your current OS user. It is NOT a sandbox, VM or Linux emulator.\nThe browser only prepares commands for review. Starting a terminal and sending a command are separate actions.\nFilesystem lessons really create, rename or delete files. Use the build directory or a disposable lab.\n",
   "host_os": "static website",
   "host_arch": "not applicable",

@@ -16,7 +16,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-const TABS: [&str; 6] = ["Lesson", "Steps", "Source", "Runtime", "Run", "Foundations"];
+const TABS: [&str; 8] = [
+    "Lesson",
+    "Steps",
+    "Source",
+    "Runtime",
+    "Run",
+    "Foundations",
+    "C equivalent",
+    "Syscalls",
+];
 
 #[derive(Default)]
 struct State {
@@ -64,6 +73,21 @@ impl State {
                 lesson.build, lesson.run, lesson.expected, lesson.limits
             ),
             5 => catalog::FOUNDATIONS.into(),
+            6 => format!(
+                "C EQUIVALENT / LINUX x86-64\n\nBuild: make c\nRun: use the Run recipe with ./build/c/ instead of ./build/.\nRequires common.h; libc startup differs from assembly _start.\n\nexamples/c/{}.c\n\n{}\n\nSHARED HELPERS / examples/c/common.h\n\n{}",
+                lesson.id, lesson.c_source, crate::syscalls::C_RUNTIME
+            ),
+            7 => format!(
+                "SYSCALL MAP\n\n{}\n\nC COMPARISON\n{}\n\n{}",
+                crate::syscalls::ABI_NOTES,
+                crate::syscalls::C_NOTES,
+                crate::syscalls::for_lesson(lesson).iter().map(|call| format!(
+                    "{} / rax = {}\n{}\n\nARGUMENTS\n{}\n\nRESULT\n{}\n\nERRORS AND CONTROL FLOW\n{}\n",
+                    call.name, call.number, call.purpose,
+                    if call.arguments.is_empty() { "No arguments.".into() } else { call.arguments.join("\n") },
+                    call.result, call.errors
+                )).collect::<Vec<_>>().join("\n----------------------------------------\n\n")
+            ),
             _ => format!(
                 "{} / {}\n\n{}\n\n{}\n\nWALKTHROUGH\n{}\n\nSYSCALLS\n{}\n\nCONCEPTS\n{}\n\nLIMITS / SIDE EFFECTS\n{}\n\nTRY IT YOURSELF\n{}",
                 lesson.category,
@@ -110,7 +134,7 @@ fn browse(terminal: &mut DefaultTerminal, allow_terminal: bool, workspace: PathB
             let text = lessons.get(state.selected).map(|lesson| state.text(lesson)).unwrap_or_else(|| "No matching commands. Press / to change your search.".into());
             let tabs = TABS.iter().enumerate().map(|(i, name)| if i == state.tab { format!("[{name}]") } else { name.to_string() }).collect::<Vec<_>>().join("  ");
             let paragraph = Paragraph::new(text).block(Block::bordered().title(Line::from(tabs))).scroll((state.scroll, 0));
-            if state.tab == 2 || state.tab == 3 {
+            if state.tab == 2 || state.tab == 3 || state.tab == 6 {
                 frame.render_widget(paragraph, columns[1]);
             } else {
                 frame.render_widget(paragraph.wrap(Wrap { trim: false }), columns[1]);
